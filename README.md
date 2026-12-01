@@ -1,2 +1,54 @@
-# ledgerflow
-Mobile-first receivables, payables and expense manager with live two-way sync to desktop accounting software
+# LedgerFlow
+
+Mobile-first receivables, payables and expense manager with live two-way sync to desktop accounting software.
+
+LedgerFlow is a Progressive Web App (installable on Android and iOS home screens) that runs alongside an existing desktop accounting package. Payments recorded on a phone immediately reduce the correct client's outstanding total, and changes made on either side flow to the other through a sync bridge.
+
+## Core modules
+
+- **Dashboard** — total receivable, total payable, net position, this month's expenses, aging buckets.
+- **Receivables** — money owed to us by clients. Every receivable stores an original total; the pending balance is always computed as `total - sum(payments)`, never typed by hand.
+- **Payables** — money we owe to suppliers. Same computed-balance rule, reversed sign.
+- **Payments** — append-only. A partial payment deducts from the outstanding balance and cannot silently overwrite history.
+- **Expenses** — daily expense entry for admin and team members, with categories and an approval workflow.
+- **Receipts** — printable receipt per payment, with an optional invoice attachment.
+- **Contacts** — one ledger per client or supplier showing every receivable, payable and payment on that account.
+- **Reports** — aging, receivables vs payables, expense breakdown by category and member.
+- **Sync Center** — manual Excel/CSV bridge: column mapping, staged import review (NEW / UPDATE / SKIP / ERROR), idempotent re-upload, export in the desktop software's own headers.
+- **Live Sync** — direct database bridge with a Python connector installed on the office PC. Token-authenticated push/pull every 30 seconds, conflict detection, append-only payments, server-side money validation.
+- **Installable app** — web manifest with maskable icons, service worker, offline fallback page.
+
+## Worked example
+
+Client owes 10,000. They pay 2,000. The receivable total stays 10,000, a payment row of 2,000 is appended, and the pending balance becomes 8,000 automatically. The WhatsApp reminder then quotes 8,000, not 10,000.
+
+## Roles
+
+- **Admin** — sees the whole company position, approves expenses, manages sync devices and conflicts.
+- **Team member** — sees only their own expenses plus the receivables and payables they are assigned.
+
+## Sync architecture
+
+Both directions are supported without touching the desktop application's code:
+
+1. **File bridge (available now, no vendor involved).** The desktop software exports Excel or CSV; the Sync Center maps its columns once and stages every row for review before anything reaches live balances. The export direction writes the desktop software's own headers, column order, UTF-8 BOM and CRLF line endings.
+2. **Database bridge (available now).** A Python connector runs on an always-on office PC, connects to the accounting database with a dedicated read/write login restricted to the accounting tables, and calls the app's token-authenticated sync API every 30 seconds.
+3. **Vendor endpoint (optional).** If the desktop vendor adds a sync endpoint, the same API can be driven from their side.
+
+Rules that keep the bridge safe: a stable external key on both sides, payments posted against specific invoices, one owner per record type, and a conflict screen that never overwrites silently.
+
+## Stack
+
+- Frontend: web app, mobile-first, light and dark fintech theme (emerald / slate)
+- Backend: serverless API routes
+- Database: Neon Postgres with row-level security (team members restricted to their own expense rows)
+- Auth: managed account system with admin role assignment
+- Sync: token-authenticated REST endpoints (handshake / heartbeat / push / pull)
+
+## Getting started
+
+1. Open the published site on a phone and use "Add to Home Screen" to install it.
+2. Sign up, then have an administrator grant your account admin access.
+3. For Live Sync: More -> Live Sync -> Connect a computer, generate the one-time pairing token, install the connector on the office PC, fill in the database details, run once in test mode, then enable autostart.
+
+Take a full database backup before the first live sync run.
