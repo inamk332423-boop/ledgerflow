@@ -35,7 +35,6 @@
 
   views.home = () => {
     const t = S.totals();
-    const recent = st().payments.slice(-5).reverse();
     return `
       <div class="grid4">
         <div class="card stat"><small>Total receivable</small><b class="pos">${money(t.receivable)}</b></div>
@@ -43,7 +42,8 @@
         <div class="card stat"><small>Net position</small><b class="${t.net >= 0 ? 'pos' : 'neg'}">${money(t.net)}</b></div>
         <div class="card stat"><small>Expenses this month</small><b>${money(t.expenses)}</b></div>
       </div>
-      <div class="card"><h3>Recent payments</h3>${recent.length ? recent.map((p) => `<div class="row tap" data-act="open-contact" data-id="${p.contactId}"><div><b>${esc(S.contactName(p.contactId))}</b><small>${esc(p.no)} · ${esc(p.date)} · ${esc(p.method)}</small></div><b class="${p.kind === 'receivables' ? 'pos' : 'neg'}">${p.kind === 'receivables' ? '+' : '−'}${money(p.amount)}</b></div>`).join('') : '<p class="muted">No payments recorded yet.</p>'}</div>
+      ${payCard('receivables')}
+      ${payCard('payables')}
       ${!st().contacts.length ? '<div class="card tip"><b>Start here:</b> add a contact, then create a receivable or payable. Tap <b>More → Sync Center</b> to import from Excel/CSV.</div>' : ''}`;
   };
 
@@ -89,6 +89,31 @@
     const r = st().receivables.filter((x) => x.contactId === id).reduce((a, x) => a + Math.max(0, S.pendingOf('receivables', x)), 0);
     const p = st().payables.filter((x) => x.contactId === id).reduce((a, x) => a + Math.max(0, S.pendingOf('payables', x)), 0);
     return { rec: r, pay: p, net: S.round2(r - p) };
+  }
+
+  /* ---------- payments received / payments made: kept apart ---------- */
+  const PAY = {
+    receivables: { title: 'Payments received', sign: '+', cls: 'pos', empty: 'No payments received yet.' },
+    payables: { title: 'Payments made', sign: '−', cls: 'neg', empty: 'No payments made yet.' }
+  };
+  function paymentsOf(kind) {
+    const ids = new Set(S.visible(kind).map((r) => r.id));
+    return st().payments.filter((p) => p.kind === kind && ids.has(p.recordId)).slice().sort((x, y) => y.date.localeCompare(x.date) || y.no.localeCompare(x.no));
+  }
+  function payRow(kind, p) {
+    const P = PAY[kind];
+    return '<div class="row tap" data-act="open-contact" data-id="' + p.contactId + '"><div><b>' + esc(S.contactName(p.contactId)) + '</b><small>' + esc(p.no) + ' · ' + esc(p.date) + ' · ' + esc(p.method) + (p.slip ? ' · slip' : '') + '</small></div><b class="' + P.cls + '">' + P.sign + money(p.amount) + '</b></div>';
+  }
+  function payCard(kind) {
+    const P = PAY[kind], list = paymentsOf(kind);
+    const total = S.round2(list.reduce((s, p) => s + p.amount, 0));
+    return '<div class="card"><div class="cardhead"><h3>' + P.title + '</h3>' + (list.length ? '<b class="' + P.cls + '">' + money(total) + '</b>' : '') + '</div>' +
+      (list.length ? list.slice(0, 5).map((p) => payRow(kind, p)).join('') + (list.length ? '<div class="btnrow"><button class="btn ghost sm" data-act="pay-all" data-kind="' + kind + '">View all ' + list.length + '</button></div>' : '') : '<p class="muted">' + P.empty + '</p>') + '</div>';
+  }
+  function payAll(kind) {
+    const P = PAY[kind], list = paymentsOf(kind);
+    const total = S.round2(list.reduce((s, p) => s + p.amount, 0));
+    modal('<h3>' + P.title + '</h3><p class="muted">' + list.length + ' payment' + (list.length === 1 ? '' : 's') + ' · total <b class="' + P.cls + '">' + money(total) + '</b></p>' + list.map((p) => payRow(kind, p)).join('') + '<div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>');
   }
 
   /* ---------- reports: receivables, payables and expenses are separate ---------- */
@@ -370,6 +395,7 @@
 
   const actions = {
     close: closeModal,
+    'pay-all': (el) => payAll(el.dataset.kind),
     'view-slip': (el) => {
       const p = st().payments.find((x) => x.id === el.dataset.id); if (!p || !p.slip) return;
       const isPdf = p.slip.startsWith('data:application/pdf');
