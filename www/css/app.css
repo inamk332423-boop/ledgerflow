@@ -82,3 +82,26 @@ body{max-width:430px;margin:0 auto;min-height:100vh;background:var(--bg);box-sha
 .rowline .amt{white-space:nowrap}
 .rowline .chip{margin:0;white-space:nowrap}
 .wa{width:36px;height:36px;border-radius:50%;border:0;background:#25d366;color:#fff;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer;padding:0}
+.lock{position:fixed;inset:0;background:var(--bg);z-index:100;overflow:auto;display:flex;justify-content:center}
+.lock[hidden]{display:none}
+.lockbox{width:100%;max-width:340px;padding:40px 24px}
+.lockbox h2{text-align:center;color:var(--em);margin:0;font-size:26px}
+.center{text-align:center}
+.dots{text-align:center;font-size:26px;letter-spacing:8px;min-height:40px;margin:14px 0 2px}
+.dots .dim{color:var(--mut)}
+.err{color:var(--red);font-size:13px;min-height:18px;text-align:center}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:8px}
+.pad button{padding:16px 0;font:inherit;font-size:20px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:14px;cursor:pointer}
+.pad button:active{background:var(--bg)}
+body.locked{overflow:hidden}
+.chk{display:flex;align-items:center;gap:10px;margin:0;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--ink)}
+.chk input{width:20px;height:20px;flex:none;padding:0}
+.mini.col{flex-direction:column;align-items:flex-end;margin:0}
+a.btn{display:inline-block;text-decoration:none}
+button.tile{font:inherit;cursor:pointer;color:var(--ink)}
+#who{cursor:pointer}
+.toast{z-index:200}
+.paidtoggle{margin:-4px 0 8px}
+.linkbtn{background:none;border:0;color:var(--em);font:inherit;font-weight:600;padding:4px 0;cursor:pointer}
+.asel{width:auto;max-width:48%}
+@media(min-width:600px){.lock{left:50%;right:auto;width:430px;transform:translateX(-50%)}}

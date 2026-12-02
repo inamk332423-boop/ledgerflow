@@ -5,6 +5,34 @@
   const today = () => new Date().toISOString().slice(0, 10);
   const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
+  /* ---- permissions: what each person may open and do ---- */
+  const PERMS = [
+    ['Screens', [['view_dashboard', 'Dashboard totals'], ['view_receivables', 'Receivables'], ['view_payables', 'Payables'], ['view_expenses', 'Expenses (their own)'], ['view_contacts', 'Contacts'], ['view_reports', 'Reports']]],
+    ['Jobs', [['create_records', 'Create receivables and payables'], ['add_contacts', 'Add and edit clients and suppliers'], ['record_payments', 'Record payments (cash or bank)'], ['approve_expenses', 'Approve expenses'], ['export', 'Download CSV reports'], ['view_all', 'See all records, not only assigned ones']]]
+  ];
+  const ALL_PERMS = PERMS.reduce((a, g) => a.concat(g[1].map((p) => p[0])), []);
+  const PRESETS = {
+    none: { label: 'No access', perm: [] },
+    field: { label: 'Field staff', perm: ['view_receivables', 'record_payments', 'view_expenses'] },
+    sales: { label: 'Sales', perm: ['view_dashboard', 'view_receivables', 'view_contacts', 'add_contacts', 'create_records', 'record_payments', 'view_expenses'] },
+    accounts: { label: 'Accounts', perm: ['view_dashboard', 'view_receivables', 'view_payables', 'view_expenses', 'view_contacts', 'view_reports', 'create_records', 'add_contacts', 'record_payments', 'export', 'view_all'] }
+  };
+  const permObj = (list) => { const o = {}; list.forEach((k) => { o[k] = 1; }); return o; };
+  const pinCheck = (pin) => { if (!/^\d{4,6}$/.test(String(pin || ''))) throw new Error('PIN must be 4 to 6 digits.'); };
+  function cyrb53(str) {
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < str.length; i++) { const ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+  const hashPin = (pin, salt) => cyrb53(salt + ':' + pin);
+  const activeAdmins = () => state.team.filter((t) => t.role === 'admin' && !t.blocked);
+  function defaultAssignee() {
+    const a = state.settings.assignNew;
+    return a && a !== 'creator' && state.team.some((t) => t.id === a) ? a : state.me;
+  }
+
   function defaults() {
     return {
       settings: { company: 'My Company', currency: 'SAR', invoicePrefix: 'INV-', billPrefix: 'BILL-', nextInv: 1, nextBill: 1 },
@@ -22,14 +50,65 @@
     if (state.settings && state.settings.currency === 'Rs') state.settings.currency = 'SAR'; }
   catch (e) { state = defaults(); }
 
+  function migrate() {
+    state.team.forEach((t) => {
+      t.blocked = !!t.blocked;
+      if (t.role !== 'admin' && !t.perm) t.perm = permObj(PRESETS.sales.perm);
+    });
+    if (!state.team.some((t) => t.id === state.me)) state.me = state.team[0].id;
+  }
+  migrate();
+  let session = null;
+  const fails = {};
+
   function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
   function log(text) { state.activity.unshift({ id: uid(), at: new Date().toISOString(), by: state.me, text }); state.activity = state.activity.slice(0, 200); }
 
   const S = {
     get state() { return state; },
     uid, today, round2, save,
-    isAdmin: () => (S.user() || {}).role === 'admin',
+    isAdmin: () => { const u = S.user(); return !!u && !u.blocked && u.role === 'admin'; },
     user: () => state.team.find((t) => t.id === state.me) || state.team[0],
+    can(p) { const u = S.user(); return !!u && !u.blocked && (u.role === 'admin' || !!(u.perm && u.perm[p])); },
+    PERMS, PRESETS,
+
+    /* ---- sign-in (PIN). This protects the app screens on this device, not the stored data itself. ---- */
+    signedIn: () => !!session && state.team.some((t) => t.id === session && !t.blocked),
+    signOut() { session = null; },
+    hasAdminPin: () => state.team.some((t) => t.role === 'admin' && !!t.pinHash),
+    firstAdminId: () => (state.team.find((t) => t.role === 'admin') || state.team[0]).id,
+    setupAdminPin(pin) {
+      if (S.hasAdminPin()) throw new Error('An admin PIN already exists.');
+      pinCheck(pin);
+      const a = state.team.find((t) => t.role === 'admin') || state.team[0];
+      a.salt = uid(); a.pinHash = hashPin(pin, a.salt); save();
+    },
+    signIn(id, pin) {
+      const u = state.team.find((t) => t.id === id);
+      if (!u) throw new Error('Choose who is signing in.');
+      if (u.blocked) throw new Error('This account is blocked. Ask the admin.');
+      if (!u.pinHash) throw new Error('No PIN is set for this person yet. Ask the admin.');
+      const f = fails[id] || { n: 0, until: 0 }, now = Date.now();
+      if (f.until > now) throw new Error('Too many tries. Wait ' + Math.ceil((f.until - now) / 1000) + ' seconds.');
+      if (hashPin(pin, u.salt) !== u.pinHash) {
+        f.n++; if (f.n >= 5) { f.until = now + 30000; f.n = 0; }
+        fails[id] = f; throw new Error('Wrong PIN.');
+      }
+      fails[id] = { n: 0, until: 0 };
+      session = id; state.me = id; save();
+    },
+    setPin(id, pin) {
+      if (id !== state.me && !S.isAdmin()) throw new Error('Only an admin can set another person\'s PIN.');
+      pinCheck(pin);
+      const m = state.team.find((t) => t.id === id); if (!m) throw new Error('Person not found.');
+      m.salt = uid(); m.pinHash = hashPin(pin, m.salt);
+      log('PIN set for ' + m.name); save();
+    },
+    changeOwnPin(cur, pin) {
+      const u = S.user();
+      if (!u.pinHash || hashPin(cur, u.salt) !== u.pinHash) throw new Error('Your current PIN is wrong.');
+      S.setPin(u.id, pin);
+    },
     moneyText(n) {
       const v = Number(n) || 0;
       return state.settings.currency + ' ' + v.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -48,28 +127,33 @@
 
     /* ---- contacts ---- */
     saveContact(data) {
+      if (!S.can('add_contacts')) throw new Error('You do not have permission to add or edit contacts.');
       const name = (data.name || '').trim();
       if (!name) throw new Error('Name is required.');
+      let c;
       if (data.id) {
-        const c = S.contact(data.id);
+        c = S.contact(data.id);
         Object.assign(c, { name, phone: data.phone || '', email: data.email || '', type: data.type || c.type, note: data.note || '' });
         log('Updated contact ' + name);
       } else {
-        state.contacts.push({ id: uid(), name, phone: data.phone || '', email: data.email || '', type: data.type || 'client', note: data.note || '', extId: data.extId || '' });
+        c = { id: uid(), name, phone: data.phone || '', email: data.email || '', type: data.type || 'client', note: data.note || '', extId: data.extId || '' };
+        state.contacts.push(c);
         log('Added contact ' + name);
       }
       save();
+      return c;
     },
 
     /* ---- receivables / payables (kind = 'receivables' | 'payables') ---- */
     addRecord(kind, d) {
+      if (!S.can('create_records')) throw new Error('You do not have permission to create receivables or payables.');
       const total = round2(d.total);
       if (!d.contactId) throw new Error('Choose a contact.');
       if (!(total > 0)) throw new Error('Total must be greater than zero.');
       const isR = kind === 'receivables';
       const st = state.settings;
       const doc = (d.doc || '').trim() || (isR ? st.invoicePrefix + String(st.nextInv++).padStart(4, '0') : st.billPrefix + String(st.nextBill++).padStart(4, '0'));
-      const rec = { id: uid(), doc, contactId: d.contactId, total, date: d.date || today(), due: d.due || d.date || today(), note: d.note || '', assignee: d.assignee || 'admin', extId: d.extId || '' };
+      const rec = { id: uid(), doc, contactId: d.contactId, total, date: d.date || today(), due: d.due || d.date || today(), note: d.note || '', assignee: d.assignee || defaultAssignee(), extId: d.extId || '' };
       state[kind].push(rec);
       log((isR ? 'Receivable ' : 'Payable ') + doc + ' ' + S.moneyText(total) + ' for ' + S.contactName(rec.contactId));
       save();
@@ -85,11 +169,12 @@
     },
     visible(kind) {
       const list = state[kind];
-      return S.isAdmin() ? list : list.filter((r) => r.assignee === state.me);
+      return S.can('view_all') ? list : list.filter((r) => r.assignee === state.me);
     },
 
     /* ---- payments: append-only ---- */
     addPayment(kind, recordId, d) {
+      if (!S.can('record_payments')) throw new Error('You do not have permission to record payments.');
       const rec = state[kind].find((r) => r.id === recordId);
       if (!rec) throw new Error('Record not found.');
       const amount = round2(d.amount);
@@ -115,21 +200,22 @@
 
     /* ---- expenses ---- */
     addExpense(d) {
+      if (!S.can('view_expenses')) throw new Error('You do not have permission to add expenses.');
       const amount = round2(d.amount);
       if (!(amount > 0)) throw new Error('Amount must be greater than zero.');
-      const e = { id: uid(), amount, category: d.category || 'Other', date: d.date || today(), note: d.note || '', by: state.me, status: S.isAdmin() ? 'approved' : 'pending' };
+      const e = { id: uid(), amount, category: d.category || 'Other', date: d.date || today(), note: d.note || '', by: state.me, status: S.can('approve_expenses') ? 'approved' : 'pending' };
       state.expenses.push(e);
       log('Expense ' + S.moneyText(amount) + ' (' + e.category + ')');
       save();
       return e;
     },
     setExpenseStatus(id, status) {
-      if (!S.isAdmin()) throw new Error('Only an admin can approve expenses.');
+      if (!S.can('approve_expenses')) throw new Error('You do not have permission to approve expenses.');
       const e = state.expenses.find((x) => x.id === id);
       if (e) { e.status = status; log('Expense ' + status); save(); }
     },
     visibleExpenses() {
-      return S.isAdmin() ? state.expenses : state.expenses.filter((e) => e.by === state.me);
+      return S.can('approve_expenses') ? state.expenses : state.expenses.filter((e) => e.by === state.me);
     },
 
     /* ---- totals / aging / reports ---- */
@@ -176,14 +262,40 @@
       return out;
     },
 
-    /* ---- team / settings ---- */
-    addMember(name, role) {
+    /* ---- team / settings (admin only) ---- */
+    addMember(name, role, pin, preset) {
+      if (!S.isAdmin()) throw new Error('Only an admin can add team members.');
       name = (name || '').trim();
       if (!name) throw new Error('Name is required.');
-      state.team.push({ id: uid(), name, role: role === 'admin' ? 'admin' : 'member' });
-      log('Added team member ' + name); save();
+      pinCheck(pin);
+      const isA = role === 'admin';
+      const m = { id: uid(), name, role: isA ? 'admin' : 'member', blocked: false, perm: isA ? {} : permObj((PRESETS[preset] || PRESETS.field).perm) };
+      m.salt = uid(); m.pinHash = hashPin(pin, m.salt);
+      state.team.push(m); log('Added team member ' + name); save();
+      return m;
     },
-    switchUser(id) { state.me = id; save(); },
+    saveAccess(id, role, keys) {
+      if (!S.isAdmin()) throw new Error('Only an admin can change access.');
+      const m = state.team.find((t) => t.id === id); if (!m) throw new Error('Person not found.');
+      const toAdmin = role === 'admin';
+      if (m.role === 'admin' && !toAdmin && activeAdmins().filter((a) => a.id !== id).length === 0) throw new Error('There must be at least one active admin.');
+      m.role = toAdmin ? 'admin' : 'member';
+      m.perm = permObj((keys || []).filter((k) => ALL_PERMS.includes(k)));
+      log('Changed access for ' + m.name); save();
+    },
+    setBlocked(id, flag) {
+      if (!S.isAdmin()) throw new Error('Only an admin can block people.');
+      const m = state.team.find((t) => t.id === id); if (!m) throw new Error('Person not found.');
+      if (id === state.me) throw new Error('You cannot block yourself.');
+      if (flag && m.role === 'admin' && activeAdmins().filter((a) => a.id !== id).length === 0) throw new Error('There must be at least one active admin.');
+      m.blocked = !!flag; log((flag ? 'Blocked ' : 'Unblocked ') + m.name); save();
+    },
+    assign(kind, id, memberId) {
+      if (!S.isAdmin()) throw new Error('Only an admin can assign records.');
+      const r = state[kind].find((x) => x.id === id), m = state.team.find((t) => t.id === memberId);
+      if (!r || !m) throw new Error('Record or person not found.');
+      r.assignee = memberId; log('Assigned ' + r.doc + ' to ' + m.name); save();
+    },
     saveSettings(d) {
       Object.assign(state.settings, { company: d.company || 'My Company', currency: d.currency || 'SAR', invoicePrefix: d.invoicePrefix || 'INV-', billPrefix: d.billPrefix || 'BILL-' });
       save();
@@ -194,15 +306,16 @@
     importAll(json) {
       const data = JSON.parse(json);
       if (!data || !data.settings || !Array.isArray(data.contacts)) throw new Error('Not a LedgerFlow backup file.');
-      state = Object.assign(defaults(), data); save();
+      state = Object.assign(defaults(), data); migrate(); session = null; save();
     },
-    reset() { state = defaults(); save(); },
+    reset() { state = defaults(); session = null; save(); },
 
     /* Replaces everything with demo data so the app can be tried out. */
     loadSample() {
-      state = defaults();
+      state = defaults(); session = null;
       S.saveSettings({ company: 'Al Noor Trading', currency: 'SAR', invoicePrefix: 'INV-', billPrefix: 'BILL-' });
-      S.addMember('Ahmed Hassan', 'member'); S.addMember('Fatima Zahra', 'member');
+      S.setPin('admin', '1234');
+      S.addMember('Ahmed Hassan', 'member', '1111', 'sales'); S.addMember('Fatima Zahra', 'member', '2222', 'sales');
       const ahmed = state.team[1].id, fatima = state.team[2].id;
       [['Riyadh Mart', '+966501234567'], ['Jeddah Electronics', '+966551112233'], ['Dammam Foods', '+966561234890']].forEach((c) => S.saveContact({ name: c[0], phone: c[1], type: 'client' }));
       [['Gulf Packaging', '+966509998877'], ['Najd Supplies', '+966531239900']].forEach((c) => S.saveContact({ name: c[0], phone: c[1], type: 'supplier' }));

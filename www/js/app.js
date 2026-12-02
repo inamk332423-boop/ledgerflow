@@ -34,6 +34,7 @@
   const views = {};
 
   views.home = () => {
+    if (!S.can('view_dashboard')) return homeLite();
     const t = S.totals();
     return `
       <div class="grid4">
@@ -49,16 +50,20 @@
 
   function recordList(kind) {
     const K = KINDS[kind]; const q = (views._q || '').toLowerCase();
-    const list = S.visible(kind).filter((r) => !q || (r.doc + ' ' + S.contactName(r.contactId)).toLowerCase().includes(q)).slice().reverse();
+    const all = S.visible(kind).filter((r) => !q || (r.doc + ' ' + S.contactName(r.contactId)).toLowerCase().includes(q));
+    const hide = kind === 'receivables' && !views._paid;
+    const paidN = kind === 'receivables' ? all.filter((r) => S.pendingOf(kind, r) <= 0).length : 0;
+    const list = (hide ? all.filter((r) => S.pendingOf(kind, r) > 0) : all).slice().reverse();
     return `
-      <div class="toolbar"><input id="search" placeholder="Search ${K.title.toLowerCase()}…" value="${esc(views._q || '')}"><button class="btn" data-act="new-record" data-kind="${kind}">+ New</button></div>
+      <div class="toolbar"><input id="search" placeholder="Search ${K.title.toLowerCase()}…" value="${esc(views._q || '')}">${S.can('create_records') ? '<button class="btn" data-act="new-record" data-kind="' + kind + '">+ New</button>' : ''}</div>
+      ${paidN ? '<div class="paidtoggle"><button class="linkbtn" data-act="toggle-paid">' + (views._paid ? 'Hide paid' : 'Show paid (' + paidN + ')') + '</button></div>' : ''}
       ${list.length ? list.map((r) => { const s = S.statusOf(kind, r); return `
         <div class="card row tap rowline" data-act="open-record" data-kind="${kind}" data-id="${r.id}">
           <b class="nm">${esc(S.contactName(r.contactId))}</b>
           <b class="amt">${money(S.pendingOf(kind, r))}</b>
           ${chip(s)}
           ${kind === 'receivables' && S.pendingOf(kind, r) > 0 ? '<button class="wa" data-act="remind" data-id="' + r.id + '" aria-label="WhatsApp reminder to ' + esc(S.contactName(r.contactId)) + '" title="WhatsApp reminder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></svg></button>' : ''}
-        </div>`; }).join('') : `<div class="card"><p class="muted">No ${K.title.toLowerCase()} yet. Tap <b>+ New</b>.</p></div>`}`;
+        </div>`; }).join('') : `<div class="card"><p class="muted">${hide ? 'Nothing outstanding in ' + K.title.toLowerCase() + '.' : 'No ' + K.title.toLowerCase() + ' yet.'}${S.can('create_records') ? ' Tap <b>+ New</b>.' : ''}</p></div>`}`;
   }
   views.receivables = () => recordList('receivables');
   views.payables = () => recordList('payables');
@@ -66,12 +71,12 @@
   views.expenses = () => {
     const list = S.visibleExpenses().slice().reverse();
     return `
-      <div class="toolbar"><span class="muted">${S.isAdmin() ? 'All team expenses' : 'Your expenses'}</span><button class="btn" data-act="new-expense">+ Add expense</button></div>
+      <div class="toolbar"><span class="muted">${S.can('approve_expenses') ? 'All team expenses' : 'Your expenses'}</span><button class="btn" data-act="new-expense">+ Add expense</button></div>
       ${list.length ? list.map((e) => `
         <div class="card row">
           <div><b>${esc(e.category)}</b><small>${esc(e.date)} · ${esc((st().team.find((t) => t.id === e.by) || {}).name || e.by)}${e.note ? ' · ' + esc(e.note) : ''}</small></div>
           <div class="right"><b>${money(e.amount)}</b>${chip(e.status)}
-            ${S.isAdmin() && e.status === 'pending' ? `<div class="mini"><button class="btn sm" data-act="exp-status" data-id="${e.id}" data-s="approved">Approve</button><button class="btn sm ghost" data-act="exp-status" data-id="${e.id}" data-s="rejected">Reject</button></div>` : ''}
+            ${S.can('approve_expenses') && e.status === 'pending' ? `<div class="mini"><button class="btn sm" data-act="exp-status" data-id="${e.id}" data-s="approved">Approve</button><button class="btn sm ghost" data-act="exp-status" data-id="${e.id}" data-s="rejected">Reject</button></div>` : ''}
           </div>
         </div>`).join('') : '<div class="card"><p class="muted">No expenses yet.</p></div>'}`;
   };
@@ -80,7 +85,7 @@
     const q = (views._q || '').toLowerCase();
     const list = st().contacts.filter((c) => !q || c.name.toLowerCase().includes(q));
     return `
-      <div class="toolbar"><input id="search" placeholder="Search contacts…" value="${esc(views._q || '')}"><button class="btn" data-act="new-contact">+ New</button></div>
+      <div class="toolbar"><input id="search" placeholder="Search contacts…" value="${esc(views._q || '')}">${S.can('add_contacts') ? '<button class="btn" data-act="new-contact">+ New</button>' : ''}</div>
       ${list.length ? list.map((c) => { const bal = contactBalance(c.id); return `
         <div class="card row tap" data-act="open-contact" data-id="${c.id}">
           <div><b>${esc(c.name)}</b><small>${esc(c.type)}${c.phone ? ' · ' + esc(c.phone) : ''}</small></div>
@@ -165,13 +170,13 @@
         <p class="muted">${x.recs.length} ${isR ? 'invoices' : 'bills'} · ${x.pays.length} ${L.pays.toLowerCase()}</p></div>
       <div class="card"><h3>${isR ? 'Receivable' : 'Payable'} aging</h3>${bars(S.aging(kind))}</div>
       <div class="card"><h3>By status</h3>${['open', 'partial', 'overdue', 'paid'].map((s) => '<div class="row"><span>' + chip(s) + '</span><b>' + x.status[s] + '</b></div>').join('')}</div>
-      <div class="card"><h3>By ${L.who}</h3>${x.contacts.length ? x.contacts.map((c) => '<div class="row"><div><b>' + esc(c.name) + '</b><small>' + c.n + ' · ' + settledLc + ' ' + money(c.settled) + ' of ' + money(c.billed) + '</small></div><b class="' + (c.pending > 0 ? posCls : 'muted') + '">' + money(c.pending) + '</b></div>').join('') : '<p class="muted">No data yet.</p>'}</div>
+      <div class="card"><h3>By ${L.who}</h3>${(isR ? x.contacts.filter((c) => c.pending > 0) : x.contacts).length ? (isR ? x.contacts.filter((c) => c.pending > 0) : x.contacts).map((c) => '<div class="row"><div><b>' + esc(c.name) + '</b><small>' + c.n + ' · ' + settledLc + ' ' + money(c.settled) + ' of ' + money(c.billed) + '</small></div><b class="' + (c.pending > 0 ? posCls : 'muted') + '">' + money(c.pending) + '</b></div>').join('') : '<p class="muted">No data yet.</p>'}</div>
       <div class="card"><h3>${L.over}</h3>${x.overdueRecs.length ? x.overdueRecs.slice().sort((p, q) => p.due.localeCompare(q.due)).map((r) => '<div class="row tap" data-act="open-record" data-kind="' + kind + '" data-id="' + r.id + '"><div><b>' + esc(S.contactName(r.contactId)) + '</b><small>' + esc(r.doc) + ' · due ' + esc(r.due) + '</small></div><b class="neg">' + money(S.pendingOf(kind, r)) + '</b></div>').join('') : '<p class="muted">Nothing overdue.</p>'}</div>
       <div class="card"><h3>Last 6 months</h3>
         <div class="trend">${x.months.map((m) => '<div class="col"><div class="stack"><i class="y" style="height:' + Math.round((m.billed / max) * 100) + '%" title="' + L.billed + '"></i><i class="g" style="height:' + Math.round((m.settled / max) * 100) + '%" title="' + L.settled + '"></i></div><small>' + m.key.slice(5) + '</small></div>').join('')}</div>
         <p class="legend"><span class="dot y"></span>${L.billed} <span class="dot g"></span>${L.settled}</p></div>
       <div class="card"><h3>${L.pays}</h3>${x.pays.length ? x.pays.slice().sort((p, q) => q.date.localeCompare(p.date)).slice(0, 10).map((p) => '<div class="row tap" data-act="open-contact" data-id="' + p.contactId + '"><div><b>' + esc(S.contactName(p.contactId)) + '</b><small>' + esc(p.no) + ' · ' + esc(p.date) + ' · ' + esc(p.method) + '</small></div><b class="' + posCls + '">' + money(p.amount) + '</b></div>').join('') : '<p class="muted">No payments yet.</p>'}</div>
-      <div class="btnrow"><button class="btn ghost" data-act="rep-csv" data-kind="${kind}">Download ${isR ? 'receivables' : 'payables'} report (CSV)</button></div>`;
+      ${S.can('export') ? `<div class="btnrow"><button class="btn ghost" data-act="rep-csv" data-kind="${kind}">Download ${isR ? 'receivables' : 'payables'} report (CSV)</button></div>` : ''}`;
   }
 
   function expenseReport() {
@@ -188,7 +193,7 @@
         <div class="card stat"><small>Entries</small><b>${list.length}</b></div>
       </div>
       <div class="card"><h3>By category</h3>${bars(S.expenseBy('category'))}</div>
-      ${S.isAdmin() ? '<div class="card"><h3>By member</h3>' + bars(S.expenseBy('by')) + '</div>' : ''}
+      ${S.can('approve_expenses') ? '<div class="card"><h3>By member</h3>' + bars(S.expenseBy('by')) + '</div>' : ''}
       <div class="card"><h3>Last 6 months</h3><div class="trend">${tr.map((m) => '<div class="col"><div class="stack"><i class="y" style="height:' + Math.round((m.expenses / max) * 100) + '%"></i></div><small>' + m.key.slice(5) + '</small></div>').join('')}</div></div>`;
   }
 
@@ -234,7 +239,7 @@
       <ul class="list"><li>A stable external ID on both sides</li><li>Payments are append-only and tied to a specific invoice</li><li>One owner per record type</li><li>Conflicts are shown for an admin to decide — nothing is overwritten silently</li><li>Take a full database backup before the first live run</li></ul>
     </div>`;
 
-  views.settings = () => {
+  function adminSettings() {
     const s = st().settings;
     return `
       <div class="card"><h3>Company</h3>
@@ -245,37 +250,50 @@
           <label>Bill prefix</label><input name="billPrefix" value="${esc(s.billPrefix)}">
           <button class="btn">Save settings</button>
         </form></div>
-      <div class="card"><h3>Team</h3>
-        <p class="muted">Signed in as <b>${esc(S.user().name)}</b> (${S.user().role}). Team members see only their own expenses and records assigned to them. This app keeps data on this device; the user switcher is a convenience, not a security lock.</p>
-        ${st().team.map((m) => `<div class="row"><div><b>${esc(m.name)}</b><small>${m.role}</small></div>${m.id === st().me ? '<span class="chip paid">current</span>' : `<button class="btn sm ghost" data-act="switch-user" data-id="${m.id}">Switch</button>`}</div>`).join('')}
-        ${S.isAdmin() ? `<form data-submit="member" class="inline"><input name="name" placeholder="New member name"><select name="role"><option value="member">Member</option><option value="admin">Admin</option></select><button class="btn">Add</button></form>` : ''}
+      <div class="card"><h3>Team and access</h3>
+        <p class="muted">Add staff, give each person a PIN, and choose which screens and jobs they can use.</p>
+        <a class="btn" href="#team">Open team console</a>
       </div>
+      <div class="card"><h3>Assign records</h3>
+        <p class="muted">Staff see only the receivables and payables assigned to them, unless you give them the "See all records" permission.</p>
+        <label>New records go to</label>
+        <select id="assign-new">${opts([{ v: 'creator', t: 'Whoever creates them' }].concat(st().team.map((m) => ({ v: m.id, t: m.name }))), s.assignNew || 'creator')}</select>
+        <a class="btn" href="#assign">Assign existing records</a>
+      </div>
+      ${myAccountCard()}
       <div class="card"><h3>Backup &amp; restore</h3>
         <p class="muted">All data lives on this device. Take a backup regularly.</p>
         <div class="btnrow"><button class="btn" data-act="backup">Download backup</button><label class="btn ghost filebtn">Restore<input type="file" id="restore-file" accept=".json,application/json" hidden></label></div>
       </div>
       <div class="card"><h3>Activity</h3>${st().activity.slice(0, 15).map((a) => `<div class="row"><small>${new Date(a.at).toLocaleString()} — ${esc(a.text)}</small></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
-      <div class="card"><h3>Try the app</h3><p class="muted">Fill the app with example contacts, invoices, bills, payments and expenses. This replaces everything on this device.</p><button class="btn ghost" data-act="sample">Load sample data</button></div>
+      <div class="card"><h3>Try the app</h3><p class="muted">Fill the app with example contacts, invoices, bills, payments and expenses. This replaces everything on this device. Afterwards sign in as Admin with PIN 1234 (Ahmed 1111, Fatima 2222).</p><button class="btn ghost" data-act="sample">Load sample data</button></div>
       <div class="card"><button class="btn danger" data-act="reset">Erase all data on this device</button></div>`;
-  };
+  }
+  views.settings = () => (S.isAdmin() ? adminSettings() : myAccountCard());
 
-  views.more = () => `
-    <div class="menu">
-      ${[['contacts', '👥', 'Contacts'], ['reports', '📊', 'Reports'], ['sync', '🔄', 'Sync Center'], ['live', '🔌', 'Live Sync'], ['settings', '⚙️', 'Settings']].map(([r, i, t]) => `<a class="card tile" href="#${r}"><span>${i}</span>${t}</a>`).join('')}
-    </div>`;
+  views.more = () => {
+    const items = [
+      ['contacts', '👥', 'Contacts', S.can('view_contacts')], ['reports', '📊', 'Reports', S.can('view_reports')],
+      ['sync', '🔄', 'Sync Center', S.isAdmin()], ['live', '🔌', 'Live Sync', S.isAdmin()],
+      ['team', '🛡️', 'Team & access', S.isAdmin()], ['settings', '⚙️', S.isAdmin() ? 'Settings' : 'My account', true]
+    ].filter((x) => x[3]);
+    return '<div class="menu">' + items.map((x) => '<a class="card tile" href="#' + x[0] + '"><span>' + x[1] + '</span>' + x[2] + '</a>').join('') +
+      '<button class="card tile" data-act="signout"><span>🔒</span>Sign out</button></div>';
+  };
 
   /* ---------- modals / forms ---------- */
   function recordForm(kind) {
     const K = KINDS[kind];
     modal(`<h3>New ${K.one}</h3><form data-submit="record" data-kind="${kind}">
-      <label>${K.who}</label><select name="contactId">${contactOpts(K.type)}</select>
+      <label>${K.who}</label><select name="contactId" id="rec-contact">${contactOpts(K.type) + (S.can('add_contacts') ? '<option value="__new__">+ Add new ' + K.who.toLowerCase() + '…</option>' : '')}</select>
+      <div id="newc-box" hidden><div class="two"><div><label>New ${K.who.toLowerCase()} name</label><input name="newName"></div><div><label>Phone (with country code)</label><input name="newPhone" inputmode="tel"></div></div></div>
       <div class="two"><div><label>Total amount</label><input name="total" type="number" step="0.01" min="0" inputmode="decimal"></div>
       <div><label>${kind === 'receivables' ? 'Invoice' : 'Bill'} no. (optional)</label><input name="doc" placeholder="auto"></div></div>
       <div class="two"><div><label>Date</label><input name="date" type="date" value="${S.today()}"></div><div><label>Due date</label><input name="due" type="date" value="${S.today()}"></div></div>
-      ${S.isAdmin() ? `<label>Assigned to</label><select name="assignee">${memberOpts('admin')}</select>` : ''}
+
       <label>Note</label><input name="note">
       <div class="btnrow"><button class="btn">Save</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>
-      ${!st().contacts.some((c) => c.type === K.type) ? `<p class="muted">No ${K.who.toLowerCase()}s yet — add one under More → Contacts first.</p>` : ''}`);
+      ${!st().contacts.some((c) => c.type === K.type) ? `<p class="muted">${S.can('add_contacts') ? 'No ' + K.who.toLowerCase() + 's yet. Choose “+ Add new ' + K.who.toLowerCase() + '…” in the list above.' : 'No ' + K.who.toLowerCase() + 's yet. Ask the admin to add one.'}</p>` : ''}`);
   }
 
   function recordDetail(kind, id) {
@@ -286,7 +304,7 @@
       <p><b>${esc(S.contactName(r.contactId))}</b><br><small class="muted">Date ${esc(r.date)} · Due ${esc(r.due)}${r.note ? ' · ' + esc(r.note) : ''}</small></p>
       <div class="grid3"><div class="card stat"><small>Total</small><b>${money(r.total)}</b></div><div class="card stat"><small>Paid</small><b>${money(S.paidOf(kind, id))}</b></div><div class="card stat"><small>Pending</small><b class="${pend > 0 ? 'neg' : 'pos'}">${money(pend)}</b></div></div>
       <h4>Payments</h4>${pays.length ? pays.map((p) => `<div class="row"><div><b>${money(p.amount)}</b><small>${esc(p.no)} · ${esc(p.date)} · ${esc(p.method)}${p.slip ? ' · slip attached' : ''}</small></div><button class="btn sm ghost" data-act="receipt" data-id="${p.id}">Receipt</button></div>`).join('') : '<p class="muted">No payments yet.</p>'}
-      ${pend > 0 ? `<h4>${kind === 'receivables' ? 'Record payment received' : 'Record payment made'}</h4>
+      ${pend > 0 && S.can('record_payments') ? `<h4>${kind === 'receivables' ? 'Record payment received' : 'Record payment made'}</h4>
       <form data-submit="payment" data-kind="${kind}" data-id="${id}">
         <div class="two"><div><label>Amount</label><input name="amount" type="number" step="0.01" min="0" inputmode="decimal" value="${pend}"></div>
         <div><label>Date</label><input name="date" type="date" value="${S.today()}"></div></div>
@@ -329,7 +347,7 @@
     const pm = st().payments.filter((p) => p.contactId === id).slice().reverse();
     modal(`<h3>${esc(c.name)}</h3><p class="muted">${esc(c.type)} ${c.phone ? '· ' + esc(c.phone) : ''} ${c.email ? '· ' + esc(c.email) : ''}</p>
       <div class="grid3"><div class="card stat"><small>They owe us</small><b class="pos">${money(b.rec)}</b></div><div class="card stat"><small>We owe them</small><b class="neg">${money(b.pay)}</b></div><div class="card stat"><small>Net</small><b>${money(b.net)}</b></div></div>
-      <div class="btnrow"><button class="btn ghost" data-act="edit-contact" data-id="${id}">Edit</button>${c.phone && b.rec > 0 ? `<button class="btn ghost" data-act="remind-contact" data-id="${id}">WhatsApp reminder</button>` : ''}</div>
+      <div class="btnrow">${S.can('add_contacts') ? `<button class="btn ghost" data-act="edit-contact" data-id="${id}">Edit</button>` : ''}${c.phone && b.rec > 0 ? `<button class="btn ghost" data-act="remind-contact" data-id="${id}">WhatsApp reminder</button>` : ''}</div>
       <h4>Receivables</h4>${recs.map((r) => `<div class="row tap" data-act="open-record" data-kind="receivables" data-id="${r.id}"><div><b>${esc(r.doc)}</b><small>due ${esc(r.due)}</small></div><div class="right"><b>${money(S.pendingOf('receivables', r))}</b>${chip(S.statusOf('receivables', r))}</div></div>`).join('') || '<p class="muted">None.</p>'}
       <h4>Payables</h4>${pays.map((r) => `<div class="row tap" data-act="open-record" data-kind="payables" data-id="${r.id}"><div><b>${esc(r.doc)}</b><small>due ${esc(r.due)}</small></div><div class="right"><b>${money(S.pendingOf('payables', r))}</b>${chip(S.statusOf('payables', r))}</div></div>`).join('') || '<p class="muted">None.</p>'}
       <h4>Payments</h4>${pm.map((p) => `<div class="row tap" data-act="open-record" data-kind="${p.kind}" data-id="${p.recordId}"><div><b>${money(p.amount)}</b><small>${esc(p.no)} · ${esc(p.date)} · ${p.kind === 'receivables' ? 'received' : 'paid'}</small></div></div>`).join('') || '<p class="muted">None.</p>'}
@@ -347,8 +365,116 @@
       <div class="two"><div><label>Amount</label><input name="amount" type="number" step="0.01" min="0" inputmode="decimal"></div><div><label>Date</label><input name="date" type="date" value="${S.today()}"></div></div>
       <label>Category</label><select name="category">${opts(st().categories.map((c) => ({ v: c, t: c })))}</select>
       <label>Note</label><input name="note">
-      ${S.isAdmin() ? '' : '<p class="muted">Your expense will wait for admin approval.</p>'}
+      ${S.can('approve_expenses') ? '' : '<p class="muted">Your expense will wait for approval.</p>'}
       <div class="btnrow"><button class="btn">Save</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>`);
+  }
+
+  /* ---------- sign-in, permissions and the team console ---------- */
+  let lockPick = '', lockPin = '', setupFirst = null, hiddenAt = 0;
+  const ROUTE_PERM = { receivables: 'view_receivables', payables: 'view_payables', expenses: 'view_expenses', contacts: 'view_contacts', reports: 'view_reports' };
+  const ADMIN_ONLY = ['sync', 'live', 'team', 'assign'];
+  function allowed(r) { if (ADMIN_ONLY.includes(r)) return S.isAdmin(); return !ROUTE_PERM[r] || S.can(ROUTE_PERM[r]); }
+
+  function lockOpen() { return !$('#lock').hidden; }
+  function showLock(msg) {
+    $('#view').innerHTML = ''; closeModal();
+    $('#lock').hidden = false; document.body.classList.add('locked');
+    drawLock(msg);
+  }
+  function hideLock() { $('#lock').hidden = true; document.body.classList.remove('locked'); }
+  function drawLock(msg) {
+    const setup = !S.hasAdminPin(), users = st().team;
+    if (!users.some((u) => u.id === lockPick)) lockPick = (users.find((u) => u.id === st().me) || users[0]).id;
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'];
+    $('#lock').innerHTML = '<div class="lockbox"><h2>LedgerFlow</h2><p class="muted center">' + esc(st().settings.company) + '</p>' +
+      (setup ? '<p class="center">' + (setupFirst === null ? 'Welcome. Create a PIN for the admin account (4 to 6 digits).' : 'Enter the same PIN again to confirm.') + '</p>'
+        : '<label>Who is signing in?</label><select id="lock-user">' + opts(users.map((u) => ({ v: u.id, t: u.name + (u.blocked ? ' (blocked)' : '') })), lockPick) + '</select>') +
+      '<div class="dots">' + '●'.repeat(lockPin.length) + '<span class="dim">' + '○'.repeat(Math.max(0, 4 - lockPin.length)) + '</span></div>' +
+      '<div class="err">' + esc(msg || '') + '</div>' +
+      '<div class="pad">' + keys.map((k) => '<button type="button" data-key="' + k + '">' + k + '</button>').join('') + '</div></div>';
+  }
+  function pressKey(k) {
+    if (k === '⌫') lockPin = lockPin.slice(0, -1);
+    else if (k === 'OK') return submitLock();
+    else if (/^\d$/.test(k) && lockPin.length < 6) lockPin += k;
+    drawLock();
+  }
+  function submitLock() {
+    if (!/^\d{4,6}$/.test(lockPin)) return drawLock('Enter 4 to 6 digits.');
+    try {
+      if (!S.hasAdminPin()) {
+        if (setupFirst === null) { setupFirst = lockPin; lockPin = ''; return drawLock(); }
+        if (setupFirst !== lockPin) { setupFirst = null; lockPin = ''; return drawLock('The PINs did not match. Start again.'); }
+        S.setupAdminPin(lockPin); S.signIn(S.firstAdminId(), lockPin); setupFirst = null;
+      } else S.signIn(lockPick, lockPin);
+      lockPin = ''; afterSignIn();
+    } catch (e) { lockPin = ''; drawLock(e.message || String(e)); }
+  }
+  function afterSignIn() {
+    hideLock();
+    if (location.hash && location.hash !== '#home') location.hash = '#home';
+    render(); toast('Welcome, ' + S.user().name);
+  }
+
+  function permCount(m) { return Object.keys(m.perm || {}).filter((k) => m.perm[k]).length; }
+  const PIN_INPUT = (name, label) => '<label>' + label + '</label><input name="' + name + '" type="password" inputmode="numeric" maxlength="6" autocomplete="off">';
+
+  function homeLite() {
+    const tiles = [['receivables', '⬇️', 'Receivables'], ['payables', '⬆️', 'Payables'], ['expenses', '🧾', 'Expenses'], ['contacts', '👥', 'Contacts'], ['reports', '📊', 'Reports']].filter((t) => allowed(t[0]));
+    return '<div class="card"><h3>Welcome, ' + esc(S.user().name) + '</h3><p class="muted">' + (tiles.length ? 'Choose what you want to do.' : 'The admin has not given you access to any screen yet.') + '</p></div>' +
+      (tiles.length ? '<div class="menu">' + tiles.map((t) => '<a class="card tile" href="#' + t[0] + '"><span>' + t[1] + '</span>' + t[2] + '</a>').join('') + '</div>' : '');
+  }
+
+  function myAccountCard() {
+    const u = S.user();
+    const list = [].concat.apply([], S.PERMS.map((g) => g[1].filter((p) => S.can(p[0])).map((p) => p[1])));
+    return '<div class="card"><h3>My account</h3><p><b>' + esc(u.name) + '</b> · ' + (u.role === 'admin' ? 'Admin' : 'Staff') + '</p>' +
+      '<p class="muted">' + esc(u.role === 'admin' ? 'Full access to every screen and job.' : (list.join(', ') || 'No access yet. Ask the admin.')) + '</p>' +
+      '<form data-submit="mypin"><div class="two"><div>' + PIN_INPUT('cur', 'Current PIN') + '</div><div>' + PIN_INPUT('pin', 'New PIN') + '</div></div><button class="btn">Change my PIN</button></form>' +
+      '<div class="btnrow"><button class="btn ghost" data-act="signout">Sign out</button></div></div>';
+  }
+
+  views.team = () => {
+    const team = st().team;
+    return '<div class="card"><h3>People</h3><p class="muted">Admins can open every screen. Staff get only what you switch on under Access. A blocked person cannot sign in.</p>' +
+      team.map((m) => {
+        const status = m.blocked ? '<span class="chip rejected">Blocked</span>' : (m.pinHash ? '<span class="chip approved">Active</span>' : '<span class="chip pending">No PIN</span>');
+        const self = m.id === st().me;
+        return '<div class="row"><div><b>' + esc(m.name) + (self ? ' (you)' : '') + '</b><small>' + (m.role === 'admin' ? 'Admin · full access' : 'Staff · ' + permCount(m) + ' permissions') + '</small>' + status + '</div><div class="mini col">' +
+          '<button class="btn sm ghost" data-act="team-access" data-id="' + m.id + '">Access</button>' +
+          '<button class="btn sm ghost" data-act="team-pin" data-id="' + m.id + '">' + (m.pinHash ? 'Reset PIN' : 'Set PIN') + '</button>' +
+          (self ? '' : '<button class="btn sm ghost" data-act="team-block" data-id="' + m.id + '">' + (m.blocked ? 'Unblock' : 'Block') + '</button>') + '</div></div>';
+      }).join('') + '</div>' +
+      '<div class="card"><h3>Add a team member</h3><form data-submit="member"><label>Name</label><input name="name" placeholder="e.g. Ahmed Hassan">' +
+      '<div class="two"><div>' + PIN_INPUT('pin', 'PIN (4 to 6 digits)') + '</div><div><label>Role</label><select name="role"><option value="member">Staff</option><option value="admin">Admin</option></select></div></div>' +
+      '<label>Start with</label><select name="preset">' + opts(Object.keys(S.PRESETS).map((k) => ({ v: k, t: S.PRESETS[k].label })), 'field') + '</select>' +
+      '<p class="muted">You can fine-tune every permission afterwards under Access.</p><button class="btn">Add member</button></form></div>';
+  };
+
+  views.assign = () => {
+    const team = st().team;
+    const block = (kind, title) => {
+      const list = st()[kind].filter((r) => S.pendingOf(kind, r) > 0).slice().reverse();
+      return '<div class="card"><h3>' + title + '</h3>' + (list.length ? list.map((r) => '<div class="row"><div><b>' + esc(S.contactName(r.contactId)) + '</b><small>' + esc(r.doc) + ' · ' + money(S.pendingOf(kind, r)) + '</small></div><select class="asel" data-assign-kind="' + kind + '" data-assign-id="' + r.id + '">' + opts(team.map((m) => ({ v: m.id, t: m.name })), r.assignee) + '</select></div>').join('') : '<p class="muted">Nothing outstanding.</p>') + '</div>';
+    };
+    return '<div class="card"><p class="muted">Choose which team member each outstanding receivable and payable is assigned to. Staff only see records assigned to them, unless you give them the “See all records” permission. Fully paid records are not listed.</p></div>' + block('receivables', 'Receivables') + block('payables', 'Payables');
+  };
+
+  function accessDialog(id) {
+    const m = st().team.find((x) => x.id === id); if (!m) return;
+    const isA = m.role === 'admin';
+    const group = (g) => '<h4>' + g[0] + '</h4>' + g[1].map((p) => '<label class="chk"><input type="checkbox" name="perm" value="' + p[0] + '"' + (isA || (m.perm && m.perm[p[0]]) ? ' checked' : '') + (isA ? ' disabled' : '') + '> ' + esc(p[1]) + '</label>').join('');
+    modal('<h3>Access · ' + esc(m.name) + '</h3><form data-submit="access" data-id="' + id + '">' +
+      '<div class="two"><div><label>Role</label><select name="role" id="acc-role">' + opts([{ v: 'member', t: 'Staff' }, { v: 'admin', t: 'Admin' }], isA ? 'admin' : 'member') + '</select></div>' +
+      '<div><label>Apply a preset</label><select id="acc-preset">' + opts([{ v: '', t: 'Choose…' }].concat(Object.keys(S.PRESETS).map((k) => ({ v: k, t: S.PRESETS[k].label })))) + '</select></div></div>' +
+      '<div id="acc-perms">' + S.PERMS.map(group).join('') + '</div>' +
+      '<p class="muted">Admins always have full access. Sync Center, Live Sync, Team and assigning records are admin-only.</p>' +
+      '<div class="btnrow"><button class="btn">Save access</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>');
+  }
+  function pinDialog(id) {
+    const m = st().team.find((x) => x.id === id); if (!m) return;
+    modal('<h3>' + (m.pinHash ? 'Reset' : 'Set') + ' PIN · ' + esc(m.name) + '</h3><form data-submit="setpin" data-id="' + id + '">' + PIN_INPUT('pin', 'New PIN (4 to 6 digits)') +
+      '<div class="btnrow"><button class="btn">Save PIN</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>');
   }
 
   /* ---------- Sync Center import flow ---------- */
@@ -396,6 +522,15 @@
 
   const actions = {
     close: closeModal,
+    signout: () => { S.signOut(); showLock(); },
+    'toggle-paid': () => { views._paid = !views._paid; render(true); },
+    'team-access': (el) => accessDialog(el.dataset.id),
+    'team-pin': (el) => pinDialog(el.dataset.id),
+    'team-block': (el) => {
+      const m = st().team.find((x) => x.id === el.dataset.id); if (!m) return;
+      if (!m.blocked && !confirm('Block ' + m.name + '? They will not be able to sign in.')) return;
+      S.setBlocked(m.id, !m.blocked); render(); toast(m.blocked ? m.name + ' is blocked.' : m.name + ' is unblocked.');
+    },
     go: (el) => { location.hash = '#' + el.dataset.to; },
     net: () => {
       const t = S.totals();
@@ -426,10 +561,10 @@
     share: (el) => { const t = el.dataset.text; if (navigator.share) navigator.share({ text: t }).catch(() => {}); else if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast('Receipt text copied.')); },
     remind: (el) => { const r = st().receivables.find((x) => x.id === el.dataset.id); whatsapp(r.contactId, S.pendingOf('receivables', r), r.doc); },
     'remind-contact': (el) => whatsapp(el.dataset.id, contactBalance(el.dataset.id).rec),
-    'switch-user': (el) => { S.switchUser(el.dataset.id); toast('Switched to ' + S.user().name); location.hash = '#home'; render(); },
+
     backup: () => download('ledgerflow-backup-' + S.today() + '.json', S.exportAll(), 'application/json'),
-    sample: () => { if (confirm('Replace ALL data on this device with sample data?')) { S.loadSample(); toast('Sample data loaded.'); location.hash = '#home'; render(); } },
-    reset: () => { if (confirm('Erase ALL data on this device? This cannot be undone. Download a backup first.')) { S.reset(); toast('All data erased.'); render(); } },
+    sample: () => { if (confirm('Replace ALL data on this device with sample data?')) { S.loadSample(); location.hash = '#home'; showLock(); toast('Sample data loaded. Sign in as Admin with PIN 1234.'); } },
+    reset: () => { if (confirm('Erase ALL data on this device? This cannot be undone. Download a backup first.')) { S.reset(); showLock(); toast('All data erased.'); } },
     export: (el) => download('ledgerflow-' + el.dataset.e + '-' + S.today() + '.csv', Sync.exportCSV(el.dataset.e, st().profiles.find((p) => p.entity === el.dataset.e)), 'text/csv'),
     'live-save': () => { st().live.serverUrl = $('#live-url').value.trim(); S.save(); toast('Saved.'); },
     stage: () => guard(() => {
@@ -452,14 +587,35 @@
 
   const submits = {
     settings: (f) => { S.saveSettings(fd(f)); toast('Settings saved.'); render(); },
-    member: (f) => { const d = fd(f); S.addMember(d.name, d.role); toast('Member added.'); render(); },
+    member: (f) => { const d = fd(f); S.addMember(d.name, d.role, d.pin, d.preset); toast('Member added.'); render(); },
+    access: (f) => { const data = new FormData(f); S.saveAccess(f.dataset.id, data.get('role'), data.getAll('perm')); closeModal(); render(); toast('Access saved.'); },
+    setpin: (f) => { S.setPin(f.dataset.id, fd(f).pin); closeModal(); render(); toast('PIN saved.'); },
+    mypin: (f) => { const d = fd(f); S.changeOwnPin(d.cur, d.pin); f.reset(); toast('Your PIN was changed.'); },
     contact: (f) => { S.saveContact(fd(f)); closeModal(); render(); toast('Contact saved.'); },
-    record: (f) => { S.addRecord(f.dataset.kind, fd(f)); closeModal(); render(); toast('Saved.'); },
+    record: (f) => {
+      const d = fd(f);
+      if (!(Number(d.total) > 0)) throw new Error('Total must be greater than zero.');
+      if (d.contactId === '__new__') {
+        const c = S.saveContact({ name: d.newName, phone: d.newPhone, type: KINDS[f.dataset.kind].type });
+        d.contactId = c.id;
+      }
+      S.addRecord(f.dataset.kind, d); closeModal(); render(); toast('Saved.');
+    },
     expense: (f) => { S.addExpense(fd(f)); closeModal(); render(); toast('Expense saved.'); },
     payment: (f) => { const d = fd(f); delete d.slipfile; if (d.method === 'Bank' && slip) { d.slip = slip.data; d.slipName = slip.name; } const p = S.addPayment(f.dataset.kind, f.dataset.id, d); resetSlip(); render(); receipt(p.id); toast('Payment recorded.'); }
   };
 
+  document.addEventListener('keydown', (e) => {
+    if (!lockOpen()) return;
+    if (/^\d$/.test(e.key)) pressKey(e.key); else if (e.key === 'Backspace') pressKey('⌫'); else if (e.key === 'Enter') pressKey('OK');
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (S.signedIn() && hiddenAt && Date.now() - hiddenAt > 60000) { S.signOut(); showLock(); }
+  });
   document.addEventListener('click', (e) => {
+    const kb = e.target.closest('[data-key]');
+    if (kb) { pressKey(kb.dataset.key); return; }
     if (e.target.id === 'modal') return closeModal();
     const el = e.target.closest('[data-act]');
     if (el && actions[el.dataset.act]) { e.preventDefault(); guard(() => actions[el.dataset.act](el)); }
@@ -472,47 +628,58 @@
     if (e.target.id === 'search') { views._q = e.target.value; const pos = e.target.selectionStart; render(true); const s = $('#search'); if (s) { s.focus(); s.setSelectionRange(pos, pos); } }
   });
   document.addEventListener('change', (e) => {
+    if (e.target.id === 'lock-user') { lockPick = e.target.value; lockPin = ''; drawLock(); }
+    if (e.target.id === 'rec-contact') { $('#newc-box').hidden = e.target.value !== '__new__'; }
+    if (e.target.id === 'acc-role') { document.querySelectorAll('#acc-perms input').forEach((i) => { i.disabled = e.target.value === 'admin'; if (e.target.value === 'admin') i.checked = true; }); }
+    if (e.target.id === 'acc-preset' && e.target.value) { const set = S.PRESETS[e.target.value].perm; document.querySelectorAll('#acc-perms input').forEach((i) => { i.checked = set.includes(i.value); }); }
+    if (e.target.dataset && e.target.dataset.assignId) { guard(() => { S.assign(e.target.dataset.assignKind, e.target.dataset.assignId, e.target.value); toast('Assigned.'); }); }
+    if (e.target.id === 'assign-new') { st().settings.assignNew = e.target.value; S.save(); toast('Saved.'); }
     if (e.target.id === 'pay-method') { const bank = e.target.value === 'Bank'; $('#bank-box').hidden = !bank; if (!bank) { resetSlip(); $('#slip-file').value = ''; $('#slip-info').textContent = 'Attach a photo or PDF of the bank slip. You can skip this.'; } }
     if (e.target.id === 'slip-file') { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
     if (e.target.id === 'imp-file' && e.target.files[0]) onFile(e.target.files[0]);
     if (e.target.id === 'imp-entity') { $('#imp-area').innerHTML = ''; $('#imp-file').value = ''; imp = null; }
     if (e.target.id === 'restore-file' && e.target.files[0]) {
       const rd = new FileReader();
-      rd.onload = () => guard(() => { if (confirm('Replace all data on this device with this backup?')) { S.importAll(String(rd.result)); toast('Backup restored.'); render(); } });
+      rd.onload = () => guard(() => { if (confirm('Replace all data on this device with this backup?')) { S.importAll(String(rd.result)); showLock(); toast('Backup restored. Sign in again.'); } });
       rd.readAsText(e.target.files[0]);
     }
   });
 
   /* ---------- router ---------- */
-  const TITLES = { home: 'Dashboard', receivables: 'Receivables', payables: 'Payables', expenses: 'Expenses', more: 'More', contacts: 'Contacts', reports: 'Reports', sync: 'Sync Center', live: 'Live Sync', settings: 'Settings' };
+  const TITLES = { home: 'Dashboard', receivables: 'Receivables', payables: 'Payables', expenses: 'Expenses', more: 'More', contacts: 'Contacts', reports: 'Reports', sync: 'Sync Center', live: 'Live Sync', settings: 'Settings', team: 'Team & access', assign: 'Assign records' };
   const TABS = ['home', 'receivables', 'payables', 'expenses', 'more'];
   const route = () => { const r = location.hash.replace('#', '') || 'home'; return views[r] ? r : 'home'; };
 
   function render(keepQuery) {
+    if (!S.signedIn()) return;
     const r = route();
+    if (!allowed(r)) { location.hash = '#home'; return; }
     if (!keepQuery && render._last !== r) views._q = '';
     render._last = r;
     $('#title').textContent = TITLES[r];
-    $('#who').textContent = S.isAdmin() ? 'Admin' : S.user().name;
+    $('#who').textContent = S.user().name;
     $('#company').textContent = st().settings.company;
     document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === r || (a.dataset.tab === 'more' && !TABS.includes(r))));
+    document.querySelectorAll('.tabs a').forEach((a) => { const t = a.dataset.tab; a.style.display = (t === 'home' || t === 'more' || allowed(t)) ? '' : 'none'; });
     $('#back').style.visibility = r === 'home' ? 'hidden' : 'visible';
     $('#view').innerHTML = views[r]();
     if (!keepQuery) window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', () => render());
   $('#back').addEventListener('click', () => { location.hash = '#home'; });
+  $('#who').addEventListener('click', () => { if (S.signedIn() && confirm('Sign out ' + S.user().name + '?')) { S.signOut(); showLock(); } });
 
   /* Android hardware back key: close a dialog first, then go home, then leave the app */
   const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
   if (capApp && capApp.addListener) {
     capApp.addListener('backButton', () => {
-      if ($('#modal').classList.contains('open')) closeModal();
+      if (lockOpen()) capApp.exitApp();
+      else if ($('#modal').classList.contains('open')) closeModal();
       else if (route() !== 'home') location.hash = '#home';
       else capApp.exitApp();
     });
   }
-  render();
+  if (S.signedIn()) render(); else showLock();
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
