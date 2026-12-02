@@ -47,6 +47,15 @@ Export customers, invoices, bills and payments from your software as CSV, and im
 
 **C. The connector program** (`connector/`) automates option B on a PC or on the same server as your software. It is described in [LIVE-SYNC.md](LIVE-SYNC.md).
 
+## Install the app on phones (PWA)
+
+The server address opens the app in any phone browser. Installed, it opens full screen from the home screen, starts instantly and works with no internet (including reading receipt photos).
+
+- **iPhone:** open the address in **Safari**, tap **Share**, then **Add to Home Screen**, then **Add**. (Chrome on iPhone cannot install apps.)
+- **Android / Samsung:** open the address in **Chrome**, then tap **Install app** (or ⋮ menu, **Add to Home screen**). **More** in the app also shows an **Install app** button.
+- When a new version is published the app shows **A new version is ready. Update**. Tap it once.
+- Changes made offline wait on the phone and are sent when the phone is online again.
+
 ## What the server checks for you
 
 Payments above the pending balance are refused. A payment can never be changed after it is saved. Duplicate invoice and receipt numbers are renumbered. When two devices change the same record, the admin picks which copy to keep (**Live Sync → Changes to review**).

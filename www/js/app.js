@@ -349,7 +349,7 @@
       ['team', '🛡️', 'Team & access', S.isAdmin()], ['settings', '⚙️', S.isAdmin() ? 'Settings' : 'My account', true], ['followups', '📞', 'Follow-ups', true]
     ].filter((x) => x[3]);
     return '<div class="menu">' + items.map((x) => '<a class="card tile" href="#' + x[0] + '"><span>' + x[1] + '</span>' + x[2] + '</a>').join('') +
-      '<button class="card tile" data-act="signout"><span>🔒</span>Sign out</button></div>';
+      '<button class="card tile" data-act="signout"><span>🔒</span>Sign out</button></div>' + (window.PWA ? PWA.card() : '');
   };
 
   /* ---------- modals / forms ---------- */
@@ -1089,5 +1089,4 @@
   if (S.signedIn()) render(); else showLock();
   Live.start();
 
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

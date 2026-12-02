@@ -121,3 +121,16 @@ code{background:var(--bg);padding:2px 6px;border-radius:6px;word-break:break-all
 .pick{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 .scanbtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:16px;font-size:17px;margin:4px 0 8px;cursor:pointer;text-align:center}
 .pickfile{display:block;text-align:center;margin:0 0 8px;cursor:pointer;color:var(--em);text-decoration:underline}
+
+/* app-like behaviour on phones */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{overscroll-behavior-y:none;-webkit-touch-callout:none}
+a,button,label,select,.tap{touch-action:manipulation}
+.top,.tabs,.btn,.tile{-webkit-user-select:none;user-select:none}
+input,select,textarea{font-size:16px} /* 16px stops iPhone zooming into a field when it is tapped */
+.pwa{display:flex;flex-direction:column;gap:6px;margin-top:12px}.pwa .btn{margin:4px 0 0}
+.pwabar{position:fixed;left:0;right:0;z-index:60;padding:9px 14px;font-size:13px;text-align:center;background:#0f172a;color:#fff}
+#pwa-offline{top:calc(56px + env(safe-area-inset-top))}
+#pwa-update{bottom:calc(60px + env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center;align-items:center;background:var(--em)}
+#pwa-update button{background:#fff;color:#065f46;border:0;border-radius:99px;padding:5px 14px;font:inherit;font-weight:600}
+.pwabar[hidden]{display:none}
