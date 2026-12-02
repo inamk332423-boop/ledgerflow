@@ -10,7 +10,7 @@ Live Sync has three parts.
 
 You can use the server and phones without the connector (shared data across phones), and add the connector later.
 
-Requirements: **Node.js 22.5 or newer** on the server computer and the office PC (`node -v`). No other installs are needed.
+Requirements: **Node.js 22.13 or newer** on the server computer and the office PC (`node -v`). No other installs are needed.
 
 ---
 

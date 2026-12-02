@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
   LedgerFlow sync server
-  - One small Node program (Node 22.5+ , no npm packages) with a built-in SQLite database.
+  - One small Node program (Node 22.13+ , no npm packages) with a built-in SQLite database.
   - Phones and the office PC connector talk to it over HTTPS/HTTP with a per-device token.
   - It also serves the web app from ../www so staff can use it in a browser.
   Run:  node server/server.js        (see docs/LIVE-SYNC.md)

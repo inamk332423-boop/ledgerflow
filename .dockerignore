@@ -1,0 +1,10 @@
+node_modules
+android
+dist
+connector
+docs
+examples
+.git
+.claude
+server/data
+server/test

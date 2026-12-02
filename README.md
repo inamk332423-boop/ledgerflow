@@ -70,6 +70,6 @@ The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Previ
 
 The app can share data between phones and with your desktop accounting software. See [docs/LIVE-SYNC.md](docs/LIVE-SYNC.md) for the step-by-step setup.
 
-- `server/` is the sync server (Node 22.5+, no packages): `npm run server`
+- `server/` is the sync server (Node 22.13+, no packages): `npm run server`
 - `connector/` runs on the office PC and syncs through CSV files or a SQLite database: `npm run connector`
 - `npm test` runs the automated tests for both
