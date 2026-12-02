@@ -75,3 +75,5 @@ body{max-width:430px;margin:0 auto;min-height:100vh;background:var(--bg);box-sha
 #bank-box[hidden]{display:none}
 .cardhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}.cardhead h3{margin:0}
 .stat.tap{position:relative}.stat.tap::after{content:"\203A";position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:22px;color:var(--mut)}
+.iconbtn{display:flex;align-items:center;justify-content:center;cursor:pointer}
+.mback{display:flex;align-items:center;gap:2px;background:none;border:0;color:var(--em);font:inherit;font-weight:600;padding:0 0 10px;margin:0;cursor:pointer}

@@ -11,7 +11,7 @@
     const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (bad ? ' bad' : '');
     clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), 2800);
   }
-  function modal(html) { $('#modal-body').innerHTML = html; $('#modal').classList.add('open'); }
+  function modal(html) { $('#modal-body').innerHTML = '<button class="mback noprint" data-act="close" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg> Back</button>' + html; $('#modal').classList.add('open'); }
   function closeModal() { $('#modal').classList.remove('open'); $('#modal-body').innerHTML = ''; }
   const chip = (s) => '<span class="chip ' + s + '">' + s + '</span>';
   const opts = (list, sel) => list.map((o) => '<option value="' + esc(o.v) + '"' + (o.v === sel ? ' selected' : '') + '>' + esc(o.t) + '</option>').join('');
@@ -495,12 +495,22 @@
     $('#who').textContent = S.isAdmin() ? 'Admin' : S.user().name;
     $('#company').textContent = st().settings.company;
     document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === r || (a.dataset.tab === 'more' && !TABS.includes(r))));
-    $('#back').style.visibility = TABS.includes(r) ? 'hidden' : 'visible';
+    $('#back').style.visibility = r === 'home' ? 'hidden' : 'visible';
     $('#view').innerHTML = views[r]();
     if (!keepQuery) window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', () => render());
-  $('#back').addEventListener('click', () => (location.hash = '#more'));
+  $('#back').addEventListener('click', () => { location.hash = '#home'; });
+
+  /* Android hardware back key: close a dialog first, then go home, then leave the app */
+  const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  if (capApp && capApp.addListener) {
+    capApp.addListener('backButton', () => {
+      if ($('#modal').classList.contains('open')) closeModal();
+      else if (route() !== 'home') location.hash = '#home';
+      else capApp.exitApp();
+    });
+  }
   render();
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
