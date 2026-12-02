@@ -37,10 +37,10 @@
     const t = S.totals();
     return `
       <div class="grid4">
-        <div class="card stat"><small>Total receivable</small><b class="pos">${money(t.receivable)}</b></div>
-        <div class="card stat"><small>Total payable</small><b class="neg">${money(t.payable)}</b></div>
-        <div class="card stat"><small>Net position</small><b class="${t.net >= 0 ? 'pos' : 'neg'}">${money(t.net)}</b></div>
-        <div class="card stat"><small>Expenses this month</small><b>${money(t.expenses)}</b></div>
+        <div class="card stat tap" data-act="go" data-to="receivables"><small>Total receivable</small><b class="pos">${money(t.receivable)}</b></div>
+        <div class="card stat tap" data-act="go" data-to="payables"><small>Total payable</small><b class="neg">${money(t.payable)}</b></div>
+        <div class="card stat tap" data-act="net"><small>Net position</small><b class="${t.net >= 0 ? 'pos' : 'neg'}">${money(t.net)}</b></div>
+        <div class="card stat tap" data-act="go" data-to="expenses"><small>Expenses this month</small><b>${money(t.expenses)}</b></div>
       </div>
       ${payCard('receivables')}
       ${payCard('payables')}
@@ -395,6 +395,16 @@
 
   const actions = {
     close: closeModal,
+    go: (el) => { location.hash = '#' + el.dataset.to; },
+    net: () => {
+      const t = S.totals();
+      modal('<h3>Net position</h3><p class="muted">What clients owe you minus what you owe suppliers.</p>' +
+        '<div class="row tap" data-act="go-close" data-to="receivables"><div><b>To collect</b><small>Open receivables</small></div><b class="pos">' + money(t.receivable) + '</b></div>' +
+        '<div class="row tap" data-act="go-close" data-to="payables"><div><b>To pay</b><small>Open payables</small></div><b class="neg">−' + money(t.payable) + '</b></div>' +
+        '<div class="row"><div><b>Net position</b></div><b class="' + (t.net >= 0 ? 'pos' : 'neg') + '">' + money(t.net) + '</b></div>' +
+        '<div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>');
+    },
+    'go-close': (el) => { closeModal(); location.hash = '#' + el.dataset.to; },
     'pay-all': (el) => payAll(el.dataset.kind),
     'view-slip': (el) => {
       const p = st().payments.find((x) => x.id === el.dataset.id); if (!p || !p.slip) return;
