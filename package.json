@@ -10,7 +10,7 @@
     "apk": "cap sync android && cd android && gradlew.bat assembleDebug",
     "server": "node server/server.js",
     "connector": "node connector/connector.js",
-    "test": "node server/test/server.test.js && node connector/test/connector.test.js"
+    "test": "node server/test/server.test.js && node connector/test/connector.test.js && node connector/test/odoo.test.js"
   },
   "dependencies": {
     "@capacitor/android": "^9.0.0",

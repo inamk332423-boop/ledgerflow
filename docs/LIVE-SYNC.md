@@ -99,6 +99,10 @@ Set this in `config.json`:
 
 The `extId` column must be unique (a primary key). **SQL Server, MySQL and PostgreSQL need their own adapter** (a short file in `connector/adapters/`). Those are not included yet.
 
+### Option C: Odoo (read-only)
+
+Use `"adapter": { "type": "odoo", ... }`. It copies customers, suppliers, invoices, bills and payments from Odoo to the phones and never writes to Odoo. See [ODOO.md](ODOO.md).
+
 ### Who owns what
 
 `owners` in `config.json` sets the direction per record type: `"both"` (default), `"desktop"` (only desktop to phones) or `"app"` (only phones to desktop). Keep one owner per type where you can; it avoids conflicts.

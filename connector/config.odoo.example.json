@@ -1,0 +1,10 @@
+{
+  "owners": { "contacts": "desktop", "receivables": "desktop", "payables": "desktop", "payments": "desktop" },
+  "adapter": {
+    "type": "odoo",
+    "url": "https://yourcompany.odoo.com",
+    "db": "yourcompany",
+    "login": "reader@yourcompany.com",
+    "fromDate": "2026-01-01"
+  }
+}
