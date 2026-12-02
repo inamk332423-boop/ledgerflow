@@ -53,9 +53,11 @@
     return `
       <div class="toolbar"><input id="search" placeholder="Search ${K.title.toLowerCase()}…" value="${esc(views._q || '')}"><button class="btn" data-act="new-record" data-kind="${kind}">+ New</button></div>
       ${list.length ? list.map((r) => { const s = S.statusOf(kind, r); return `
-        <div class="card row tap" data-act="open-record" data-kind="${kind}" data-id="${r.id}">
-          <div><b>${esc(S.contactName(r.contactId))}</b><small>${esc(r.doc)} · due ${esc(r.due)}</small></div>
-          <div class="right"><b>${money(S.pendingOf(kind, r))}</b><small>of ${money(r.total)}</small>${chip(s)}</div>
+        <div class="card row tap rowline" data-act="open-record" data-kind="${kind}" data-id="${r.id}">
+          <b class="nm">${esc(S.contactName(r.contactId))}</b>
+          <b class="amt">${money(S.pendingOf(kind, r))}</b>
+          ${chip(s)}
+          ${kind === 'receivables' && S.pendingOf(kind, r) > 0 ? '<button class="wa" data-act="remind" data-id="' + r.id + '" aria-label="WhatsApp reminder to ' + esc(S.contactName(r.contactId)) + '" title="WhatsApp reminder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></svg></button>' : ''}
         </div>`; }).join('') : `<div class="card"><p class="muted">No ${K.title.toLowerCase()} yet. Tap <b>+ New</b>.</p></div>`}`;
   }
   views.receivables = () => recordList('receivables');
@@ -283,7 +285,6 @@
     modal(`<h3>${esc(r.doc)} ${chip(s)}</h3>
       <p><b>${esc(S.contactName(r.contactId))}</b><br><small class="muted">Date ${esc(r.date)} · Due ${esc(r.due)}${r.note ? ' · ' + esc(r.note) : ''}</small></p>
       <div class="grid3"><div class="card stat"><small>Total</small><b>${money(r.total)}</b></div><div class="card stat"><small>Paid</small><b>${money(S.paidOf(kind, id))}</b></div><div class="card stat"><small>Pending</small><b class="${pend > 0 ? 'neg' : 'pos'}">${money(pend)}</b></div></div>
-      ${kind === 'receivables' && pend > 0 ? `<div class="btnrow"><button class="btn ghost" data-act="remind" data-id="${id}">WhatsApp reminder</button></div>` : ''}
       <h4>Payments</h4>${pays.length ? pays.map((p) => `<div class="row"><div><b>${money(p.amount)}</b><small>${esc(p.no)} · ${esc(p.date)} · ${esc(p.method)}${p.slip ? ' · slip attached' : ''}</small></div><button class="btn sm ghost" data-act="receipt" data-id="${p.id}">Receipt</button></div>`).join('') : '<p class="muted">No payments yet.</p>'}
       ${pend > 0 ? `<h4>${kind === 'receivables' ? 'Record payment received' : 'Record payment made'}</h4>
       <form data-submit="payment" data-kind="${kind}" data-id="${id}">
@@ -337,7 +338,7 @@
 
   function whatsapp(contactId, pending, doc) {
     const c = S.contact(contactId); if (!c || !c.phone) return toast('Add a phone number to this contact first.', true);
-    const msg = `Hello ${c.name}, this is a friendly reminder from ${st().settings.company}: ${money(pending)} is pending${doc ? ' on ' + doc : ''}. Thank you.`;
+    const msg = `Hello ${c.name}, this is a friendly reminder from ${st().settings.company}: ${S.moneyText(pending)} is pending${doc ? ' on ' + doc : ''}. Thank you.`;
     window.open('https://wa.me/' + c.phone.replace(/\D/g, '') + '?text=' + encodeURIComponent(msg), '_blank');
   }
 
