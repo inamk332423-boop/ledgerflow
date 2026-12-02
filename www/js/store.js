@@ -97,9 +97,19 @@
       const pend = S.pendingOf(kind, rec);
       if (amount > pend) throw new Error('Amount is more than the pending balance (' + S.moneyText(pend) + ').');
       const p = { id: uid(), kind, recordId, contactId: rec.contactId, amount, date: d.date || today(), method: d.method || 'Cash', note: d.note || '', no: 'RCPT-' + String(state.payments.length + 1).padStart(5, '0'), by: state.me };
+      if (p.method === 'Bank') {
+        p.ref = (d.ref || '').trim();
+        if (d.slip) {
+          if (String(d.slip).length > 900000) throw new Error('That slip file is too large. Use a smaller photo.');
+          p.slip = d.slip; p.slipName = d.slipName || 'slip';
+        }
+      }
       state.payments.push(p);
       log('Payment ' + p.no + ' ' + S.moneyText(amount) + ' against ' + rec.doc);
-      save();
+      try { save(); } catch (e) {
+        state.payments.pop(); state.activity.shift();
+        throw new Error('Device storage is full. Download a backup, then remove old slips or data.');
+      }
       return p;
     },
 

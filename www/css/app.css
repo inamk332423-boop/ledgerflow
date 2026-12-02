@@ -67,3 +67,9 @@ body{max-width:430px;margin:0 auto;min-height:100vh;background:var(--bg);box-sha
 .sheet{border-radius:18px 18px 0 0}
 }
 .sar{display:inline-block;width:.82em;height:.92em;vertical-align:-.1em;background:currentColor;-webkit-mask:url(../img/sar.svg) center/contain no-repeat;mask:url(../img/sar.svg) center/contain no-repeat}
+.seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:3px;margin-bottom:10px}
+.seg button{flex:1;border:0;background:none;color:var(--mut);font:inherit;font-weight:600;padding:9px 4px;border-radius:9px;cursor:pointer}
+.seg button.on{background:var(--em);color:#fff}
+.track.big{height:14px}
+.slipimg{display:block;width:100%;max-height:60vh;object-fit:contain;border-radius:10px;background:var(--bg);margin:8px 0}
+#bank-box[hidden]{display:none}
