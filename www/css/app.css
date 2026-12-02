@@ -117,3 +117,7 @@ code{background:var(--bg);padding:2px 6px;border-radius:6px;word-break:break-all
 .notice{display:flex;justify-content:space-between;align-items:center;gap:8px;border-left:4px solid var(--amb)}
 .notice small{display:block}
 .notice .tap{flex:1}
+
+.pick{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.scanbtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:16px;font-size:17px;margin:4px 0 8px;cursor:pointer;text-align:center}
+.pickfile{display:block;text-align:center;margin:0 0 8px;cursor:pointer;color:var(--em);text-decoration:underline}

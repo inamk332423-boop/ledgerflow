@@ -40,7 +40,7 @@
   function download(name, data, type) {
     saveFile(name, data instanceof Blob ? data : new Blob([data], { type: type || 'text/plain' }));
   }
-  function guard(fn) { try { fn(); } catch (e) { toast(e.message || String(e), true); } }
+  function guard(fn) { const bad = (e) => toast(e.message || String(e), true); try { const r = fn(); if (r && typeof r.catch === 'function') r.catch(bad); } catch (e) { bad(e); } }
   function bars(obj, fmt) {
     const keys = Object.keys(obj); const max = Math.max(1, ...keys.map((k) => obj[k]));
     if (!keys.length) return '<p class="muted">No data yet.</p>';
@@ -92,7 +92,7 @@
       <div class="toolbar"><span class="muted">${S.can('approve_expenses') ? 'All team expenses' : 'Your expenses'}</span><button class="btn" data-act="new-expense">+ Add expense</button></div>
       ${list.length ? list.map((e) => `
         <div class="card row${e.invoice ? ' tap' : ''}"${e.invoice ? ' data-act="view-invoice" data-id="' + e.id + '"' : ''}>
-          <div><b>${esc(e.category)}</b><small>${esc(e.date)} · ${esc((st().team.find((t) => t.id === e.by) || {}).name || e.by)}${e.note ? ' · ' + esc(e.note) : ''} · ${e.invoice ? 'invoice attached' : 'no invoice'}</small></div>
+          <div><b>${esc(e.category)}</b><small>${e.no ? esc(e.no) + ' · ' : ''}${esc(e.date)} · ${esc((st().team.find((t) => t.id === e.by) || {}).name || e.by)}${e.note ? ' · ' + esc(e.note) : ''} · ${e.invoice ? 'invoice attached' : 'no invoice'}</small></div>
           <div class="right"><b>${money(e.amount)}</b>${chip(e.status)}
             ${S.can('approve_expenses') && e.status === 'pending' ? `<div class="mini"><button class="btn sm" data-act="exp-status" data-id="${e.id}" data-s="approved">Approve</button><button class="btn sm ghost" data-act="exp-status" data-id="${e.id}" data-s="rejected">Reject</button></div>` : ''}
           </div>
@@ -317,7 +317,8 @@
           <label>Company name</label><input name="company" value="${esc(s.company)}">
           <div class="two"><div><label>Currency (SAR shows the riyal sign)</label><input name="currency" value="${esc(s.currency)}"></div>
           <div><label>Invoice prefix</label><input name="invoicePrefix" value="${esc(s.invoicePrefix)}"></div></div>
-          <label>Bill prefix</label><input name="billPrefix" value="${esc(s.billPrefix)}">
+          <div class="two"><div><label>Bill prefix</label><input name="billPrefix" value="${esc(s.billPrefix)}"></div>
+          <div><label>Country code for WhatsApp (966 = Saudi Arabia)</label><input name="countryCode" inputmode="numeric" value="${esc(s.countryCode || '966')}"></div></div>
           <button class="btn">Save settings</button>
         </form></div>
       <div class="card"><h3>Team and access</h3>
@@ -356,7 +357,7 @@
     const K = KINDS[kind];
     modal(`<h3>New ${K.one}</h3><form data-submit="record" data-kind="${kind}">
       <label>${K.who}</label><select name="contactId" id="rec-contact">${contactOpts(K.type) + (S.can('add_contacts') ? '<option value="__new__">+ Add new ' + K.who.toLowerCase() + '…</option>' : '')}</select>
-      <div id="newc-box" hidden><div class="two"><div><label>New ${K.who.toLowerCase()} name</label><input name="newName"></div><div><label>Phone (with country code)</label><input name="newPhone" inputmode="tel"></div></div></div>
+      <div id="newc-box" hidden><div class="two"><div><label>New ${K.who.toLowerCase()} name</label><input name="newName"></div><div><label>Phone (WhatsApp)</label><input name="newPhone" inputmode="tel" placeholder="0501234567 or +966501234567"></div></div></div>
       <div class="two"><div><label>Total amount</label><input name="total" type="number" step="0.01" min="0" inputmode="decimal"></div>
       <div><label>${kind === 'receivables' ? 'Invoice' : 'Bill'} no. (optional)</label><input name="doc" placeholder="auto"></div></div>
       <div class="two"><div><label>Date</label><input name="date" type="date" value="${S.today()}"></div><div><label>Due date</label><input name="due" type="date" value="${S.today()}"></div></div>
@@ -405,7 +406,7 @@
       <input type="hidden" name="id" value="${c ? c.id : ''}">
       <label>Name</label><input name="name" value="${esc(c ? c.name : '')}">
       <div class="two"><div><label>Type</label><select name="type">${opts([{ v: 'client', t: 'Client' }, { v: 'supplier', t: 'Supplier' }], c ? c.type : 'client')}</select></div>
-      <div><label>Phone (with country code)</label><input name="phone" inputmode="tel" value="${esc(c ? c.phone : '')}"></div></div>
+      <div><label>Phone (WhatsApp)</label><input name="phone" inputmode="tel" placeholder="0501234567 or +966501234567" value="${esc(c ? c.phone : '')}"></div></div>
       <label>Email</label><input name="email" type="email" value="${esc(c ? c.email : '')}">
       <label>Note</label><input name="note" value="${esc(c ? c.note : '')}">
       <div class="btnrow"><button class="btn">Save</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>`);
@@ -428,7 +429,12 @@
   function whatsapp(contactId, pending, doc) {
     const c = S.contact(contactId); if (!c || !c.phone) return toast('Add a phone number to this contact first.', true);
     const msg = `Hello ${c.name}, this is a friendly reminder from ${st().settings.company}: ${S.moneyText(pending)} is pending${doc ? ' on ' + doc : ''}. Thank you.`;
-    window.open('https://wa.me/' + c.phone.replace(/\D/g, '') + '?text=' + encodeURIComponent(msg), '_blank');
+    const num = Scan.waNumber(c.phone, st().settings.countryCode);
+    if (!num) return toast('The phone number for ' + c.name + ' (' + c.phone + ') does not look right. Edit the contact and write it like 0501234567 or +966501234567.', true);
+    const url = 'https://wa.me/' + num + '?text=' + encodeURIComponent(msg);
+    const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    if (native) { window.location.href = url; return; } /* the Android app hands the link to WhatsApp; a new window would be ignored */
+    const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
   }
 
   function expenseForm() {
@@ -436,9 +442,15 @@
       <div class="two"><div><label>Amount</label><input name="amount" type="number" step="0.01" min="0" inputmode="decimal"></div><div><label>Date</label><input name="date" type="date" value="${S.today()}"></div></div>
       <label>Category</label><select name="category">${opts(st().categories.map((c) => ({ v: c, t: c })))}</select>
       <label>Note</label><input name="note">
+      <label>Receipt number</label><input value="${S.nextExpenseNo()}" readonly aria-label="Receipt number, filled in automatically">
       <label>Invoice or receipt</label>
-      <input type="file" id="exp-file" name="invfile" accept="image/*,application/pdf">
-      <p class="muted" id="exp-info">Attach a photo or PDF of the invoice so it can be reviewed. Optional, but recommended.</p>
+      <label class="btn scanbtn" for="exp-cam">📷 Take a photo of the receipt</label>
+      <input type="file" id="exp-cam" class="pick" accept="image/*" capture="environment">
+      <label class="linkbtn pickfile" for="exp-file">or choose a photo or PDF from this phone</label>
+      <input type="file" id="exp-file" name="invfile" class="pick" accept="image/*,application/pdf">
+      <img id="exp-prev" class="slipimg" alt="" hidden>
+      <p class="muted" id="exp-info">The photo becomes a PDF, and the amount and date are read from it for you.</p>
+      <label>Number printed on the receipt (optional)</label><input name="ref">
       ${S.can('approve_expenses') ? '' : '<p class="muted">Your expense will be sent to the admin for approval.</p>'}
       <div class="btnrow"><button class="btn">Save</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>`);
   }
@@ -661,7 +673,12 @@
   function onInvoice(file) {
     const info = $('#exp-info');
     const set = (data) => { invoice = { data, name: file.name }; info.textContent = 'Attached: ' + file.name + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
-    if (/^image\//.test(file.type)) return compressImage(file, set);
+    if (/^image\//.test(file.type)) return compressImage(file, (data) => {
+      invoice = { data, name: file.name, photo: true };
+      const prev = $('#exp-prev'); if (prev) { prev.src = data; prev.hidden = false; }
+      if (info) info.textContent = 'Photo added. It will be saved as a PDF.';
+      readReceipt(file);
+    });
     if (file.type === 'application/pdf') {
       if (file.size > 500 * 1024) { $('#exp-file').value = ''; return toast('PDF is over 500 KB. Attach a photo of the invoice instead.', true); }
       const rd = new FileReader(); rd.onload = () => set(String(rd.result)); rd.readAsDataURL(file); return;
@@ -691,7 +708,8 @@
     } catch (e) { /* not a readable JPEG */ }
     return null;
   }
-  function buildPdf(title, subtitle, rows, imgDataUrl) {
+  function buildPdf(title, subtitle, rows, imgDataUrl, opts) {
+    opts = opts || {};
     const ascii = (s) => { const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i) & 255; return a; };
     const img = imgDataUrl && /^data:image\/jpeg/.test(imgDataUrl) ? jpegInfo(imgDataUrl) : null;
     const useImg = !!(img && (img.comps === 3 || img.comps === 1) && img.w > 0 && img.h > 0);
@@ -700,8 +718,8 @@
     let y = 722;
     rows.forEach((r) => { c += T(60, y, 11, 'F1', r[0], 0.4) + T(210, y, 12, r[2] ? 'F2' : 'F1', r[1]); y -= 28; });
     if (useImg) {
-      y -= 8; c += T(60, y, 11, 'F1', 'Payment slip', 0.4);
-      const sc = Math.min(330 / img.w, (y - 40) / img.h, 1), w = Math.round(img.w * sc), h = Math.round(img.h * sc);
+      y -= 8; c += T(60, y, 11, 'F1', opts.label || 'Payment slip', 0.4);
+      const sc = Math.min((opts.maxW || 330) / img.w, (y - 40) / img.h, opts.maxW ? 4 : 1), w = Math.round(img.w * sc), h = Math.round(img.h * sc);
       c += 'q ' + w + ' 0 0 ' + h + ' 60 ' + (y - 12 - h) + ' cm /Im1 Do Q\n';
     }
     const parts = [], offs = []; let len = 0;
@@ -796,6 +814,27 @@
     String(text || '').replace(/(^|[^A-Za-z0-9])(\d{10,16})(?![A-Za-z0-9])/g, (all, pre, run) => { runs.push(run); return all; });
     runs.sort((a, b) => b.length - a.length);
     return runs.length ? { value: runs[0], sure: false } : null;
+  }
+  /* Reads a receipt photo for a new expense: fills the amount, the date and the printed number. Runs on the phone, offline. */
+  async function readReceipt(file) {
+    const info = () => $('#exp-info'), field = (n) => document.querySelector('#modal [name="' + n + '"]');
+    const say = (t) => { const i = info(); if (i) i.textContent = t; };
+    if (!info() || !field('amount') || ocrBusy) return;
+    ocrBusy = true;
+    try {
+      say('Reading the receipt…'); ocrProgress = (p) => say('Reading the receipt… ' + p + '%');
+      const worker = await getOcr();
+      const { data } = await worker.recognize(await scaledCanvas(file));
+      if (!field('amount')) return; /* the form was closed meanwhile */
+      const amt = Scan.findAmount(data.text), day = Scan.findDate(data.text, S.today()), no = Scan.findDocNo(data.text), said = [];
+      if (amt && !Number(field('amount').value)) { field('amount').value = amt.value.toFixed(2); said.push('amount ' + amt.value.toFixed(2) + (amt.sure ? '' : ' (best guess)')); }
+      if (day && field('date').value === S.today()) { field('date').value = day; said.push('date ' + day); }
+      if (no && !field('ref').value.trim()) { field('ref').value = no; said.push('receipt no. ' + no); }
+      say(said.length ? 'Read from the photo: ' + said.join(', ') + '. Please check it, then tap Save.' : 'The photo is attached, but the amount could not be read. Please type it.');
+    } catch (e) {
+      ocrWorker = null;
+      say('The photo is attached, but it could not be read automatically. Please type the amount.');
+    } finally { ocrBusy = false; }
   }
   async function readSlip(file) {
     const info = () => $('#slip-info'), ref = () => document.querySelector('[name="ref"]');
@@ -924,7 +963,11 @@
     },
     fupdate: (f) => { const d = fd(f); S.addFollowUpUpdate(f.dataset.id, d.text, d.promise); render(true); recordDetail('receivables', f.dataset.id); toast('Update saved.'); },
     mypin: (f) => { const d = fd(f); S.changeOwnPin(d.cur, d.pin); f.reset(); toast('Your PIN was changed.'); },
-    contact: (f) => { S.saveContact(fd(f)); closeModal(); render(); toast('Contact saved.'); },
+    contact: (f) => {
+      const d = fd(f);
+      if (d.phone && d.phone.trim() && !Scan.waNumber(d.phone, st().settings.countryCode)) throw new Error('That phone number does not look right. Write it like 0501234567 or +966501234567.');
+      S.saveContact(d); closeModal(); render(); toast('Contact saved.');
+    },
     record: (f) => {
       const d = fd(f);
       if (!(Number(d.total) > 0)) throw new Error('Total must be greater than zero.');
@@ -934,11 +977,24 @@
       }
       S.addRecord(f.dataset.kind, d); closeModal(); render(); toast('Saved.');
     },
-    expense: (f) => {
+    expense: async (f) => {
       const d = fd(f); delete d.invfile;
-      if (invoice) { d.invoice = invoice.data; d.invoiceName = invoice.name; }
-      const e = S.addExpense(d); invoice = null; closeModal(); render();
-      toast(e.status === 'pending' ? 'Sent to the admin for approval.' : 'Expense saved.');
+      if (!(Number(d.amount) > 0)) throw new Error('Type the amount, or take a photo of the receipt.');
+      const btn = f.querySelector('button:not([type])'); if (btn) btn.disabled = true;
+      try {
+        if (invoice && invoice.photo) { /* turn the photo into a PDF voucher with the final amount, date and number */
+          const no = S.nextExpenseNo();
+          const rows = [['Expense no.', no], ['Date', d.date || S.today()], ['Category', d.category || ''], ['Amount', S.moneyText(Number(d.amount)), true]];
+          if (d.ref) rows.push(['Receipt no.', d.ref]);
+          if (d.note) rows.push(['Note', d.note]);
+          rows.push(['Entered by', nameOf(st().me)]);
+          const blob = buildPdf(st().settings.company, 'Expense voucher', rows, invoice.data, { label: 'Receipt photo', maxW: 475 });
+          d.invoice = await new Promise((ok, no2) => { const rd = new FileReader(); rd.onload = () => ok(String(rd.result)); rd.onerror = () => no2(new Error('Could not make the PDF.')); rd.readAsDataURL(blob); });
+          d.invoiceName = no + '.pdf';
+        } else if (invoice) { d.invoice = invoice.data; d.invoiceName = invoice.name; }
+        const e = S.addExpense(d); invoice = null; closeModal(); render();
+        toast(e.status === 'pending' ? 'Sent to the admin for approval.' : 'Expense saved.');
+      } finally { if (btn) btn.disabled = false; }
     },
     payment: (f) => { const d = fd(f); delete d.slipfile; if (d.method === 'Bank' && slip) { d.slip = slip.data; d.slipName = slip.name; } const p = S.addPayment(f.dataset.kind, f.dataset.id, d); resetSlip(); render(); receipt(p.id); toast('Payment recorded.'); }
   };
@@ -973,7 +1029,7 @@
     if (e.target.dataset && e.target.dataset.assignId) { guard(() => { S.assign(e.target.dataset.assignKind, e.target.dataset.assignId, e.target.value); toast('Assigned.'); }); }
     if (e.target.id === 'assign-new') { st().settings.assignNew = e.target.value; S.save(); toast('Saved.'); }
     if (e.target.id === 'pay-method') { const bank = e.target.value === 'Bank'; $('#bank-box').hidden = !bank; if (!bank) { resetSlip(); $('#slip-file').value = ''; $('#slip-info').textContent = 'Attach a photo or PDF of the bank slip. You can skip this.'; } }
-    if (e.target.id === 'exp-file') { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
+    if (e.target.id === 'exp-file' || e.target.id === 'exp-cam') { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
     if (e.target.id === 'slip-file') { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
     if (e.target.id === 'imp-file' && e.target.files[0]) onFile(e.target.files[0]);
     if (e.target.id === 'imp-entity') { $('#imp-area').innerHTML = ''; $('#imp-file').value = ''; imp = null; }

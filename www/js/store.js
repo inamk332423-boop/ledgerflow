@@ -40,9 +40,15 @@
     return 'RCPT-' + String(max + 1).padStart(5, '0');
   }
 
+  function nextExpenseNo() {
+    let max = state.expenses.length;
+    state.expenses.forEach((e) => { const m = String(e.no || '').match(/(d+)$/); if (m) max = Math.max(max, Number(m[1])); });
+    return 'EXP-' + String(max + 1).padStart(5, '0');
+  }
+
   function defaults() {
     return {
-      settings: { company: 'My Company', currency: 'SAR', invoicePrefix: 'INV-', billPrefix: 'BILL-', nextInv: 1, nextBill: 1 },
+      settings: { company: 'My Company', currency: 'SAR', countryCode: '966', invoicePrefix: 'INV-', billPrefix: 'BILL-', nextInv: 1, nextBill: 1 },
       team: [{ id: 'admin', name: 'Admin', role: 'admin' }],
       me: 'admin',
       contacts: [], receivables: [], payables: [], payments: [], expenses: [],
@@ -210,11 +216,12 @@
     },
 
     /* ---- expenses ---- */
+    nextExpenseNo,
     addExpense(d) {
       if (!S.can('view_expenses')) throw new Error('You do not have permission to add expenses.');
       const amount = round2(d.amount);
       if (!(amount > 0)) throw new Error('Amount must be greater than zero.');
-      const e = { id: uid(), amount, category: d.category || 'Other', date: d.date || today(), note: d.note || '', by: state.me, status: S.can('approve_expenses') ? 'approved' : 'pending' };
+      const e = { id: uid(), no: nextExpenseNo(), amount, category: d.category || 'Other', date: d.date || today(), note: d.note || '', ref: String(d.ref || '').trim(), by: state.me, status: S.can('approve_expenses') ? 'approved' : 'pending' };
       if (d.invoice) {
         if (String(d.invoice).length > 900000) throw new Error('That invoice file is too large. Use a smaller photo.');
         e.invoice = d.invoice; e.invoiceName = d.invoiceName || 'invoice';
@@ -366,7 +373,7 @@
       r.assignee = memberId; log('Assigned ' + r.doc + ' to ' + m.name); save();
     },
     saveSettings(d) {
-      Object.assign(state.settings, { company: d.company || 'My Company', currency: d.currency || 'SAR', invoicePrefix: d.invoicePrefix || 'INV-', billPrefix: d.billPrefix || 'BILL-' });
+      Object.assign(state.settings, { company: d.company || 'My Company', currency: d.currency || 'SAR', countryCode: String(d.countryCode || state.settings.countryCode || '966').replace(/D/g, '') || '966', invoicePrefix: d.invoicePrefix || 'INV-', billPrefix: d.billPrefix || 'BILL-' });
       save();
     },
 
