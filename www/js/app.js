@@ -159,6 +159,7 @@
         <div class="btnrow"><button class="btn" data-act="backup">Download backup</button><label class="btn ghost filebtn">Restore<input type="file" id="restore-file" accept=".json,application/json" hidden></label></div>
       </div>
       <div class="card"><h3>Activity</h3>${st().activity.slice(0, 15).map((a) => `<div class="row"><small>${new Date(a.at).toLocaleString()} — ${esc(a.text)}</small></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
+      <div class="card"><h3>Try the app</h3><p class="muted">Fill the app with example contacts, invoices, bills, payments and expenses. This replaces everything on this device.</p><button class="btn ghost" data-act="sample">Load sample data</button></div>
       <div class="card"><button class="btn danger" data-act="reset">Erase all data on this device</button></div>`;
   };
 
@@ -283,6 +284,7 @@
     'remind-contact': (el) => whatsapp(el.dataset.id, contactBalance(el.dataset.id).rec),
     'switch-user': (el) => { S.switchUser(el.dataset.id); toast('Switched to ' + S.user().name); location.hash = '#home'; render(); },
     backup: () => download('ledgerflow-backup-' + S.today() + '.json', S.exportAll(), 'application/json'),
+    sample: () => { if (confirm('Replace ALL data on this device with sample data?')) { S.loadSample(); toast('Sample data loaded.'); location.hash = '#home'; render(); } },
     reset: () => { if (confirm('Erase ALL data on this device? This cannot be undone. Download a backup first.')) { S.reset(); toast('All data erased.'); render(); } },
     export: (el) => download('ledgerflow-' + el.dataset.e + '-' + S.today() + '.csv', Sync.exportCSV(el.dataset.e, st().profiles.find((p) => p.entity === el.dataset.e)), 'text/csv'),
     'live-save': () => { st().live.serverUrl = $('#live-url').value.trim(); S.save(); toast('Saved.'); },

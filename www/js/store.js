@@ -186,7 +186,35 @@
       if (!data || !data.settings || !Array.isArray(data.contacts)) throw new Error('Not a LedgerFlow backup file.');
       state = Object.assign(defaults(), data); save();
     },
-    reset() { state = defaults(); save(); }
+    reset() { state = defaults(); save(); },
+
+    /* Replaces everything with demo data so the app can be tried out. */
+    loadSample() {
+      state = defaults();
+      S.saveSettings({ company: 'Al Noor Trading', currency: 'SAR', invoicePrefix: 'INV-', billPrefix: 'BILL-' });
+      S.addMember('Ahmed Hassan', 'member'); S.addMember('Fatima Zahra', 'member');
+      const ahmed = state.team[1].id, fatima = state.team[2].id;
+      [['Riyadh Mart', '+966501234567'], ['Jeddah Electronics', '+966551112233'], ['Dammam Foods', '+966561234890']].forEach((c) => S.saveContact({ name: c[0], phone: c[1], type: 'client' }));
+      [['Gulf Packaging', '+966509998877'], ['Najd Supplies', '+966531239900']].forEach((c) => S.saveContact({ name: c[0], phone: c[1], type: 'supplier' }));
+      const id = (n) => state.contacts.find((c) => c.name === n).id;
+      const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+      const R = (n, total, date, due, assignee) => S.addRecord('receivables', { contactId: id(n), total, date: d(date), due: d(due), assignee });
+      const P = (n, total, date, due, assignee) => S.addRecord('payables', { contactId: id(n), total, date: d(date), due: d(due), assignee });
+      const r = [
+        R('Riyadh Mart', 15000, -45, -30, ahmed), R('Jeddah Electronics', 8200, -10, 10, fatima), R('Dammam Foods', 23500.5, -70, -65, ahmed), R('Riyadh Mart', 4300, -2, 28, 'admin'),
+        R('Riyadh Mart', 12750, -15, 15, ahmed), R('Jeddah Electronics', 6400.75, -35, -5, fatima), R('Dammam Foods', 18900, -8, 22, 'admin'), R('Jeddah Electronics', 3100, -95, -80, ahmed), R('Dammam Foods', 9650, -1, 29, fatima)
+      ];
+      const p = [P('Gulf Packaging', 9800, -20, -5, 'admin'), P('Najd Supplies', 5600, -3, 27, fatima), P('Gulf Packaging', 14250, -12, 18, 'admin'), P('Najd Supplies', 7380.25, -50, -20, fatima), P('Gulf Packaging', 2900, -4, 26, ahmed)];
+      [[0, 5000, 'Bank transfer', -20], [1, 8200, 'Cash', -4], [2, 3500.5, 'Cheque', -30], [4, 4000, 'Bank transfer', -10], [4, 3000, 'Cash', -3], [5, 6400.75, 'Cheque', -2], [6, 5000, 'Mobile wallet', -1], [7, 1000, 'Cash', -60]]
+        .forEach((x) => S.addPayment('receivables', r[x[0]].id, { amount: x[1], method: x[2], date: d(x[3]) }));
+      [[0, 4000, 'Bank transfer', -8], [2, 6000, 'Bank transfer', -5], [3, 7380.25, 'Cheque', -1]]
+        .forEach((x) => S.addPayment('payables', p[x[0]].id, { amount: x[1], method: x[2], date: d(x[3]) }));
+      [['Fuel', 180, 'admin', 'Delivery van'], ['Office', 420, 'admin', 'Printer paper and toner'], ['Food', 95, ahmed, 'Client lunch'], ['Travel', 650, ahmed, 'Taxi to Dammam'], ['Utilities', 1200, 'admin', 'Electricity bill'], ['Fuel', 160, fatima, 'Site visit']]
+        .forEach((e) => { state.me = e[2]; S.addExpense({ amount: e[1], category: e[0], note: e[3] }); });
+      state.me = 'admin';
+      state.expenses.find((e) => e.by === ahmed && e.category === 'Food').status = 'approved';
+      save();
+    },
   };
 
   window.S = S;
