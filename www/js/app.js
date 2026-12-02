@@ -18,10 +18,27 @@
   const contactOpts = (type, sel) => opts([{ v: '', t: 'Select…' }].concat(st().contacts.filter((c) => !type || c.type === type).map((c) => ({ v: c.id, t: c.name }))), sel);
   const memberOpts = (sel) => opts(st().team.map((m) => ({ v: m.id, t: m.name })), sel);
   const fd = (form) => Object.fromEntries(new FormData(form).entries());
-  function download(name, text, type) {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/plain' }));
-    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  function blobToBase64(blob) {
+    return new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = fail; r.readAsDataURL(blob); });
+  }
+  /* In the browser this downloads the file; in the Android app it opens the share sheet so the file can be saved or sent. */
+  async function saveFile(name, blob) {
+    const cap = window.Capacitor, P = cap && cap.Plugins;
+    try {
+      if (cap && cap.isNativePlatform && cap.isNativePlatform() && P && P.Filesystem && P.Share) {
+        const f = await P.Filesystem.writeFile({ path: name, data: await blobToBase64(blob), directory: 'CACHE' });
+        await P.Share.share({ title: name, url: f.uri, dialogTitle: 'Save or share ' + name });
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }
+    } catch (e) {
+      if (!/cancel/i.test(String((e && e.message) || e))) toast('Could not save the file: ' + ((e && e.message) || e), true);
+    }
+  }
+  function download(name, data, type) {
+    saveFile(name, data instanceof Blob ? data : new Blob([data], { type: type || 'text/plain' }));
   }
   function guard(fn) { try { fn(); } catch (e) { toast(e.message || String(e), true); } }
   function bars(obj, fmt) {
@@ -326,7 +343,7 @@
     const text = `${st().settings.company}\nPayment receipt ${p.no}\nDate: ${p.date}\n${p.kind === 'receivables' ? 'Received from' : 'Paid to'}: ${S.contactName(p.contactId)}\nAgainst: ${rec.doc || ''}\nAmount: ${mt(p.amount)}\nMethod: ${p.method}${p.ref ? '\nBank ref: ' + p.ref : ''}\nBalance after: ${mt(rec.id ? S.pendingOf(p.kind, rec) : 0)}`;
     modal(`<div class="receipt" id="receipt"><h3>${esc(st().settings.company)}</h3><p class="muted">Payment receipt</p>
       <table><tr><td>No.</td><td>${esc(p.no)}</td></tr><tr><td>Date</td><td>${esc(p.date)}</td></tr><tr><td>${p.kind === 'receivables' ? 'Received from' : 'Paid to'}</td><td>${esc(S.contactName(p.contactId))}</td></tr><tr><td>Against</td><td>${esc(rec.doc || '')}</td></tr><tr><td>Method</td><td>${esc(p.method)}</td></tr>${p.ref ? '<tr><td>Bank ref.</td><td>' + esc(p.ref) + '</td></tr>' : ''}<tr><td>Amount</td><td><b>${money(p.amount)}</b></td></tr><tr><td>Balance after</td><td>${money(rec.id ? S.pendingOf(p.kind, rec) : 0)}</td></tr></table></div>
-      <div class="btnrow noprint">${p.slip ? '<button class="btn ghost" data-act="view-slip" data-id="' + p.id + '">View slip</button>' : ''}<button class="btn" data-act="print">Print</button><button class="btn ghost" data-act="share" data-text="${esc(text)}">Share</button><button class="btn ghost" data-act="close">Close</button></div>`);
+      <div class="btnrow noprint">${p.slip ? '<button class="btn ghost" data-act="view-slip" data-id="' + p.id + '">View slip</button>' : ''}<button class="btn" data-act="receipt-pdf" data-id="${p.id}">Download PDF</button><button class="btn ghost" data-act="share" data-text="${esc(text)}">Share</button><button class="btn ghost" data-act="close">Close</button></div>`);
   }
 
   function contactForm(c) {
@@ -389,7 +406,7 @@
     $('#lock').innerHTML = '<div class="lockbox"><h2>LedgerFlow</h2><p class="muted center">' + esc(st().settings.company) + '</p>' +
       (setup ? '<p class="center">' + (setupFirst === null ? 'Welcome. Create a PIN for the admin account (4 to 6 digits).' : 'Enter the same PIN again to confirm.') + '</p>'
         : '<label>Who is signing in?</label><select id="lock-user">' + opts(users.map((u) => ({ v: u.id, t: u.name + (u.blocked ? ' (blocked)' : '') })), lockPick) + '</select>') +
-      '<div class="dots">' + '●'.repeat(lockPin.length) + '<span class="dim">' + '○'.repeat(Math.max(0, 4 - lockPin.length)) + '</span></div>' +
+      '<div class="dots">' + '●'.repeat(lockPin.length) + '<span class="dim">' + '○'.repeat(Math.max(0, (setup ? 4 : (S.pinLenOf(lockPick) || 4)) - lockPin.length)) + '</span></div>' +
       '<div class="err">' + esc(msg || '') + '</div>' +
       '<div class="pad">' + keys.map((k) => '<button type="button" data-key="' + k + '">' + k + '</button>').join('') + '</div></div>';
   }
@@ -397,6 +414,8 @@
     if (k === '⌫') lockPin = lockPin.slice(0, -1);
     else if (k === 'OK') return submitLock();
     else if (/^\d$/.test(k) && lockPin.length < 6) lockPin += k;
+    const want = S.hasAdminPin() ? S.pinLenOf(lockPick) : 0;
+    if (want && lockPin.length === want) return submitLock();
     drawLock();
   }
   function submitLock() {
@@ -520,6 +539,68 @@
     $('#slip-file').value = ''; toast('Attach a photo or a PDF.', true);
   }
 
+  /* ---------- PDF receipt: a small hand-written PDF, no library ---------- */
+  function pdfStr(s) { return String(s == null ? '' : s).replace(/[^\x20-\x7E]/g, '?').replace(/([\\()])/g, '\\$1'); }
+  function jpegInfo(dataUrl) {
+    try {
+      const bin = atob(dataUrl.split(',')[1]), b = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+      let i = 2;
+      while (i < b.length - 9) {
+        if (b[i] !== 0xFF) { i++; continue; }
+        const m = b[i + 1];
+        if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) return { bytes: b, h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8], comps: b[i + 9] };
+        i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+      }
+    } catch (e) { /* not a readable JPEG */ }
+    return null;
+  }
+  function buildPdf(title, subtitle, rows, imgDataUrl) {
+    const ascii = (s) => { const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i) & 255; return a; };
+    const img = imgDataUrl && /^data:image\/jpeg/.test(imgDataUrl) ? jpegInfo(imgDataUrl) : null;
+    const useImg = !!(img && (img.comps === 3 || img.comps === 1) && img.w > 0 && img.h > 0);
+    const T = (x, y, size, font, str, gray) => 'BT /' + font + ' ' + size + ' Tf ' + (gray || 0) + ' g ' + x + ' ' + y + ' Td (' + pdfStr(str) + ') Tj ET\n';
+    let c = T(60, 785, 22, 'F2', title) + T(60, 763, 11, 'F1', subtitle, 0.4) + '0.8 G 60 750 m 535 750 l S\n';
+    let y = 722;
+    rows.forEach((r) => { c += T(60, y, 11, 'F1', r[0], 0.4) + T(210, y, 12, r[2] ? 'F2' : 'F1', r[1]); y -= 28; });
+    if (useImg) {
+      y -= 8; c += T(60, y, 11, 'F1', 'Payment slip', 0.4);
+      const sc = Math.min(330 / img.w, (y - 40) / img.h, 1), w = Math.round(img.w * sc), h = Math.round(img.h * sc);
+      c += 'q ' + w + ' 0 0 ' + h + ' 60 ' + (y - 12 - h) + ' cm /Im1 Do Q\n';
+    }
+    const parts = [], offs = []; let len = 0;
+    const push = (x) => { const u = typeof x === 'string' ? ascii(x) : x; parts.push(u); len += u.length; };
+    const obj = (n, body) => { offs[n] = len; push(n + ' 0 obj\n' + body + '\nendobj\n'); };
+    push('%PDF-1.4\n');
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+    obj(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >>' + (useImg ? ' /XObject << /Im1 7 0 R >>' : '') + ' >> /Contents 6 0 R >>');
+    obj(4, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    obj(5, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    obj(6, '<< /Length ' + c.length + ' >>\nstream\n' + c + 'endstream');
+    let n = 6;
+    if (useImg) {
+      n = 7; offs[7] = len;
+      push('7 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + img.w + ' /Height ' + img.h + ' /ColorSpace /' + (img.comps === 1 ? 'DeviceGray' : 'DeviceRGB') + ' /BitsPerComponent 8 /Filter /DCTDecode /Length ' + img.bytes.length + ' >>\nstream\n');
+      push(img.bytes); push('\nendstream\nendobj\n');
+    }
+    const xref = len;
+    push('xref\n0 ' + (n + 1) + '\n0000000000 65535 f \n');
+    for (let i = 1; i <= n; i++) push(String(offs[i]).padStart(10, '0') + ' 00000 n \n');
+    push('trailer\n<< /Size ' + (n + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+    return new Blob(parts, { type: 'application/pdf' });
+  }
+  function receiptPdf(p) {
+    const rec = st()[p.kind].find((x) => x.id === p.recordId) || {};
+    const mt = (n) => S.moneyText(n), recv = p.kind === 'receivables';
+    const rows = [['Receipt no.', p.no], ['Date', p.date], [recv ? 'Received from' : 'Paid to', S.contactName(p.contactId)], ['Against', rec.doc || '']];
+    rows.push(['Method', p.method]);
+    if (p.ref) rows.push(['Bank reference', p.ref]);
+    if (p.note) rows.push(['Note', p.note]);
+    rows.push(['Amount', mt(p.amount), true], ['Balance after', mt(rec.id ? S.pendingOf(p.kind, rec) : 0)]);
+    return buildPdf(st().settings.company, recv ? 'Payment receipt' : 'Payment voucher', rows, p.slip);
+  }
+
   /* ---------- read the reference number from a slip photo (OCR runs on the device, offline) ---------- */
   let ocrWorker = null, ocrBusy = false, ocrProgress = () => {};
   function loadScript(src) {
@@ -537,6 +618,8 @@
         workerPath: abs('vendor/tesseract/worker.min.js'),
         corePath: abs('vendor/tesseract/tesseract-core-lstm.wasm.js'),
         langPath: abs('vendor/tesseract/lang'),
+        gzip: false,
+        cacheMethod: 'none',
         logger: (m) => { if (m.status === 'recognizing text') ocrProgress(Math.round(m.progress * 100)); }
       });
     }
@@ -607,6 +690,7 @@
 
   const actions = {
     close: closeModal,
+    'receipt-pdf': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); if (p) saveFile('receipt-' + p.no + '.pdf', receiptPdf(p)); },
     'use-ref': (el) => { const i = document.querySelector('[name="ref"]'); if (i) { i.value = el.dataset.val; $('#slip-info').textContent = 'Reference set to ' + el.dataset.val + '.'; } },
     signout: () => { S.signOut(); showLock(); },
     'toggle-paid': () => { views._paid = !views._paid; render(true); },

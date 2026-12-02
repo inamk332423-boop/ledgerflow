@@ -75,13 +75,14 @@
     /* ---- sign-in (PIN). This protects the app screens on this device, not the stored data itself. ---- */
     signedIn: () => !!session && state.team.some((t) => t.id === session && !t.blocked),
     signOut() { session = null; },
+    pinLenOf: (id) => { const u = state.team.find((t) => t.id === id); return (u && u.pinLen) || 0; },
     hasAdminPin: () => state.team.some((t) => t.role === 'admin' && !!t.pinHash),
     firstAdminId: () => (state.team.find((t) => t.role === 'admin') || state.team[0]).id,
     setupAdminPin(pin) {
       if (S.hasAdminPin()) throw new Error('An admin PIN already exists.');
       pinCheck(pin);
       const a = state.team.find((t) => t.role === 'admin') || state.team[0];
-      a.salt = uid(); a.pinHash = hashPin(pin, a.salt); save();
+      a.salt = uid(); a.pinHash = hashPin(pin, a.salt); a.pinLen = String(pin).length; save();
     },
     signIn(id, pin) {
       const u = state.team.find((t) => t.id === id);
@@ -95,13 +96,14 @@
         fails[id] = f; throw new Error('Wrong PIN.');
       }
       fails[id] = { n: 0, until: 0 };
+      if (!u.pinLen) u.pinLen = String(pin).length;
       session = id; state.me = id; save();
     },
     setPin(id, pin) {
       if (id !== state.me && !S.isAdmin()) throw new Error('Only an admin can set another person\'s PIN.');
       pinCheck(pin);
       const m = state.team.find((t) => t.id === id); if (!m) throw new Error('Person not found.');
-      m.salt = uid(); m.pinHash = hashPin(pin, m.salt);
+      m.salt = uid(); m.pinHash = hashPin(pin, m.salt); m.pinLen = String(pin).length;
       log('PIN set for ' + m.name); save();
     },
     changeOwnPin(cur, pin) {
@@ -270,7 +272,7 @@
       pinCheck(pin);
       const isA = role === 'admin';
       const m = { id: uid(), name, role: isA ? 'admin' : 'member', blocked: false, perm: isA ? {} : permObj((PRESETS[preset] || PRESETS.field).perm) };
-      m.salt = uid(); m.pinHash = hashPin(pin, m.salt);
+      m.salt = uid(); m.pinHash = hashPin(pin, m.salt); m.pinLen = String(pin).length;
       state.team.push(m); log('Added team member ' + name); save();
       return m;
     },
