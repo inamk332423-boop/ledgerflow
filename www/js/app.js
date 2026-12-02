@@ -62,6 +62,7 @@
       </div>
       ${payCard('receivables')}
       ${payCard('payables')}
+      ${fuCard()}
       ${!st().contacts.length ? '<div class="card tip"><b>Start here:</b> add a contact, then create a receivable or payable. Tap <b>More → Sync Center</b> to import from Excel/CSV.</div>' : ''}`;
   };
 
@@ -76,7 +77,7 @@
       ${paidN ? '<div class="paidtoggle"><button class="linkbtn" data-act="toggle-paid">' + (views._paid ? 'Hide paid' : 'Show paid (' + paidN + ')') + '</button></div>' : ''}
       ${list.length ? list.map((r) => { const s = S.statusOf(kind, r); return `
         <div class="card row tap rowline" data-act="open-record" data-kind="${kind}" data-id="${r.id}">
-          <b class="nm">${esc(S.contactName(r.contactId))}</b>
+          <b class="nm">${esc(S.contactName(r.contactId))}${kind === 'receivables' && r.follow && r.follow.status === 'open' ? ' <small class="fu-tag">→ ' + esc(nameOf(r.follow.to)) + '</small>' : ''}</b>
           <b class="amt">${money(S.pendingOf(kind, r))}</b>
           ${chip(s)}
           ${kind === 'receivables' && S.pendingOf(kind, r) > 0 ? '<button class="wa" data-act="remind" data-id="' + r.id + '" aria-label="WhatsApp reminder to ' + esc(S.contactName(r.contactId)) + '" title="WhatsApp reminder"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></svg></button>' : ''}
@@ -292,7 +293,7 @@
     const items = [
       ['contacts', '👥', 'Contacts', S.can('view_contacts')], ['reports', '📊', 'Reports', S.can('view_reports')],
       ['sync', '🔄', 'Sync Center', S.isAdmin()], ['live', '🔌', 'Live Sync', S.isAdmin()],
-      ['team', '🛡️', 'Team & access', S.isAdmin()], ['settings', '⚙️', S.isAdmin() ? 'Settings' : 'My account', true]
+      ['team', '🛡️', 'Team & access', S.isAdmin()], ['settings', '⚙️', S.isAdmin() ? 'Settings' : 'My account', true], ['followups', '📞', 'Follow-ups', true]
     ].filter((x) => x[3]);
     return '<div class="menu">' + items.map((x) => '<a class="card tile" href="#' + x[0] + '"><span>' + x[1] + '</span>' + x[2] + '</a>').join('') +
       '<button class="card tile" data-act="signout"><span>🔒</span>Sign out</button></div>';
@@ -320,6 +321,7 @@
     modal(`<h3>${esc(r.doc)} ${chip(s)}</h3>
       <p><b>${esc(S.contactName(r.contactId))}</b><br><small class="muted">Date ${esc(r.date)} · Due ${esc(r.due)}${r.note ? ' · ' + esc(r.note) : ''}</small></p>
       <div class="grid3"><div class="card stat"><small>Total</small><b>${money(r.total)}</b></div><div class="card stat"><small>Paid</small><b>${money(S.paidOf(kind, id))}</b></div><div class="card stat"><small>Pending</small><b class="${pend > 0 ? 'neg' : 'pos'}">${money(pend)}</b></div></div>
+      ${kind === 'receivables' && pend > 0 ? followBlock(r) : ''}
       <h4>Payments</h4>${pays.length ? pays.map((p) => `<div class="row"><div><b>${money(p.amount)}</b><small>${esc(p.no)} · ${esc(p.date)} · ${esc(p.method)}${p.slip ? ' · slip attached' : ''}</small></div><button class="btn sm ghost" data-act="receipt" data-id="${p.id}">Receipt</button></div>`).join('') : '<p class="muted">No payments yet.</p>'}
       ${pend > 0 && S.can('record_payments') ? `<h4>${kind === 'receivables' ? 'Record payment received' : 'Record payment made'}</h4>
       <form data-submit="payment" data-kind="${kind}" data-id="${id}">
@@ -443,7 +445,7 @@
 
   function homeLite() {
     const tiles = [['receivables', '⬇️', 'Receivables'], ['payables', '⬆️', 'Payables'], ['expenses', '🧾', 'Expenses'], ['contacts', '👥', 'Contacts'], ['reports', '📊', 'Reports']].filter((t) => allowed(t[0]));
-    return '<div class="card"><h3>Welcome, ' + esc(S.user().name) + '</h3><p class="muted">' + (tiles.length ? 'Choose what you want to do.' : 'The admin has not given you access to any screen yet.') + '</p></div>' +
+    return '<div class="card"><h3>Welcome, ' + esc(S.user().name) + '</h3><p class="muted">' + (tiles.length ? 'Choose what you want to do.' : 'The admin has not given you access to any screen yet.') + '</p></div>' + fuCard() +
       (tiles.length ? '<div class="menu">' + tiles.map((t) => '<a class="card tile" href="#' + t[0] + '"><span>' + t[1] + '</span>' + t[2] + '</a>').join('') + '</div>' : '');
   }
 
@@ -541,6 +543,58 @@
     }
     $('#slip-file').value = ''; toast('Attach a photo or a PDF.', true);
   }
+
+  /* ---------- follow-up jobs: the admin asks a team member to chase a client for payment ---------- */
+  const WA_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></svg>';
+  const nameOf = (id) => (st().team.find((t) => t.id === id) || { name: '(removed)' }).name;
+  function addDays(n) { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+
+  function followBlock(r) {
+    const f = r.follow && r.follow.status === 'open' ? r.follow : null, isA = S.isAdmin(), me = st().me;
+    if (!f && !isA) return '';
+    let h = '<h4>Follow-up</h4>';
+    if (f) {
+      const late = f.due && f.due < S.today();
+      h += '<div class="card fu"><p><b>' + esc(nameOf(f.to)) + '</b> is following up' + (f.due ? ' · by <b class="' + (late ? 'neg' : '') + '">' + esc(f.due) + '</b>' + (late ? ' (late)' : '') : '') + '</p>' +
+        (f.note ? '<p class="muted">' + esc(f.note) + '</p>' : '') +
+        f.updates.slice(-4).map((u) => '<div class="row"><small>' + esc(new Date(u.at).toLocaleDateString()) + ' · ' + esc(nameOf(u.by)) + ' — ' + esc(u.text) + (u.promise ? ' · promised ' + esc(u.promise) : '') + '</small></div>').join('');
+      if (isA || f.to === me) {
+        h += '<form data-submit="fupdate" data-id="' + r.id + '"><label>Add an update</label><input name="text" placeholder="e.g. Called, will pay on Sunday">' +
+          '<div class="two"><div><label>Promised date (optional)</label><input name="promise" type="date"></div><div><label>&nbsp;</label><button class="btn">Save update</button></div></div></form>' +
+          '<div class="btnrow"><button class="btn ghost sm" data-act="fu-done" data-id="' + r.id + '">Mark done</button>' + (isA ? '<button class="btn ghost sm" data-act="fu-clear" data-id="' + r.id + '">Remove</button>' : '') + '</div>';
+      }
+      h += '</div>';
+    }
+    if (!f && r.follow && r.follow.status === 'done') {
+      h += '<div class="card fu"><p class="muted">Last follow-up by <b>' + esc(nameOf(r.follow.to)) + '</b> was marked done.</p>' +
+        r.follow.updates.slice(-4).map((u) => '<div class="row"><small>' + esc(new Date(u.at).toLocaleDateString()) + ' · ' + esc(nameOf(u.by)) + ' — ' + esc(u.text) + (u.promise ? ' · promised ' + esc(u.promise) : '') + '</small></div>').join('') + '</div>';
+    }
+    if (isA) {
+      const members = st().team.filter((t) => !t.blocked).map((m) => ({ v: m.id, t: m.name }));
+      h += '<form data-submit="followup" data-id="' + r.id + '"><label>' + (f ? 'Reassign follow-up to' : 'Assign follow-up to') + '</label><select name="to">' + opts([{ v: '', t: 'Choose a person…' }].concat(members), f ? f.to : '') + '</select>' +
+        '<div class="two"><div><label>Follow up by</label><input name="due" type="date" value="' + addDays(3) + '"></div><div><label>Note (optional)</label><input name="note" placeholder="e.g. Call before Thursday"></div></div>' +
+        '<button class="btn">' + (f ? 'Reassign' : 'Assign follow-up') + '</button></form>';
+    }
+    return h;
+  }
+  function fuRow(r, nested) {
+    const f = r.follow, late = f.due && f.due < S.today(), last = f.updates[f.updates.length - 1];
+    const wa = '<button class="wa" data-act="remind" data-id="' + r.id + '" aria-label="WhatsApp reminder" title="WhatsApp reminder">' + WA_SVG + '</button>';
+    return '<div class="' + (nested ? '' : 'card ') + 'row tap rowline fu2" data-act="open-record" data-kind="receivables" data-id="' + r.id + '"><div class="nm2"><b>' + esc(S.contactName(r.contactId)) + '</b><small>' +
+      (S.isAdmin() ? esc(nameOf(f.to)) + ' · ' : '') + (f.due ? 'by ' + esc(f.due) + (late ? ' (late)' : '') : 'no date') + (last ? ' · ' + esc(last.text) : '') + '</small></div><b class="amt">' + money(S.pendingOf('receivables', r)) + '</b>' + wa + '</div>';
+  }
+  const fuSorted = () => S.followUps().slice().sort((a, b) => (a.follow.due || '9999').localeCompare(b.follow.due || '9999'));
+  function fuCard() {
+    const list = fuSorted(); if (!list.length) return '';
+    const late = list.filter((r) => r.follow.due && r.follow.due < S.today()).length;
+    return '<div class="card"><div class="cardhead"><h3>Follow-ups</h3><b>' + list.length + (late ? ' · <span class="neg">' + late + ' late</span>' : '') + '</b></div>' +
+      list.slice(0, 3).map((r) => fuRow(r, true)).join('') + '<div class="btnrow"><a class="btn ghost sm" href="#followups">View all</a></div></div>';
+  }
+  views.followups = () => {
+    const list = fuSorted();
+    return '<div class="card"><p class="muted">' + (S.isAdmin() ? 'Clients your team is chasing for payment. Open one to see updates, reassign or remove it.' : 'Clients the admin asked you to follow up for payment. Open one to log what happened.') + '</p></div>' +
+      (list.length ? list.map((r) => fuRow(r, false)).join('') : '<div class="card"><p class="muted">No open follow-ups.</p></div>');
+  };
 
   /* ---------- invoice attached to an expense ---------- */
   let invoice = null;
@@ -712,6 +766,8 @@
 
   const actions = {
     close: closeModal,
+    'fu-done': (el) => { S.completeFollowUp(el.dataset.id); render(true); recordDetail('receivables', el.dataset.id); toast('Follow-up marked done.'); },
+    'fu-clear': (el) => { if (!confirm('Remove this follow-up?')) return; S.clearFollowUp(el.dataset.id); render(true); recordDetail('receivables', el.dataset.id); toast('Follow-up removed.'); },
     'view-invoice': (el) => {
       const e = st().expenses.find((x) => x.id === el.dataset.id); if (!e || !e.invoice) return;
       const by = (st().team.find((t) => t.id === e.by) || {}).name || e.by;
@@ -794,6 +850,11 @@
     member: (f) => { const d = fd(f); S.addMember(d.name, d.role, d.pin, d.preset); toast('Member added.'); render(); },
     access: (f) => { const data = new FormData(f); S.saveAccess(f.dataset.id, data.get('role'), data.getAll('perm')); closeModal(); render(); toast('Access saved.'); },
     setpin: (f) => { S.setPin(f.dataset.id, fd(f).pin); closeModal(); render(); toast('PIN saved.'); },
+    followup: (f) => {
+      const d = fd(f); if (!d.to) throw new Error('Choose who will follow up.');
+      S.assignFollowUp(f.dataset.id, d.to, d.due, d.note); render(true); recordDetail('receivables', f.dataset.id); toast('Follow-up assigned to ' + nameOf(d.to) + '.');
+    },
+    fupdate: (f) => { const d = fd(f); S.addFollowUpUpdate(f.dataset.id, d.text, d.promise); render(true); recordDetail('receivables', f.dataset.id); toast('Update saved.'); },
     mypin: (f) => { const d = fd(f); S.changeOwnPin(d.cur, d.pin); f.reset(); toast('Your PIN was changed.'); },
     contact: (f) => { S.saveContact(fd(f)); closeModal(); render(); toast('Contact saved.'); },
     record: (f) => {
@@ -856,7 +917,7 @@
   });
 
   /* ---------- router ---------- */
-  const TITLES = { home: 'Dashboard', receivables: 'Receivables', payables: 'Payables', expenses: 'Expenses', more: 'More', contacts: 'Contacts', reports: 'Reports', sync: 'Sync Center', live: 'Live Sync', settings: 'Settings', team: 'Team & access', assign: 'Assign records' };
+  const TITLES = { home: 'Dashboard', receivables: 'Receivables', payables: 'Payables', expenses: 'Expenses', more: 'More', contacts: 'Contacts', reports: 'Reports', sync: 'Sync Center', live: 'Live Sync', settings: 'Settings', team: 'Team & access', assign: 'Assign records', followups: 'Follow-ups' };
   const TABS = ['home', 'receivables', 'payables', 'expenses', 'more'];
   const route = () => { const r = location.hash.replace('#', '') || 'home'; return views[r] ? r : 'home'; };
 

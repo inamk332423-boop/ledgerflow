@@ -105,3 +105,10 @@ button.tile{font:inherit;cursor:pointer;color:var(--ink)}
 .linkbtn{background:none;border:0;color:var(--em);font:inherit;font-weight:600;padding:4px 0;cursor:pointer}
 .asel{width:auto;max-width:48%}
 @media(min-width:600px){.lock{left:50%;right:auto;width:430px;transform:translateX(-50%)}}
+.fu{border-left:4px solid var(--em);margin:8px 0}
+.fu form{margin-top:6px}
+.fu-tag{color:var(--em);font-weight:600;margin-left:4px}
+.fu2{align-items:center}
+.nm2{flex:1;min-width:0}
+.nm2 small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cardhead b{white-space:nowrap}

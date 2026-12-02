@@ -171,7 +171,7 @@
     },
     visible(kind) {
       const list = state[kind];
-      return S.can('view_all') ? list : list.filter((r) => r.assignee === state.me);
+      return S.can('view_all') ? list : list.filter((r) => r.assignee === state.me || (kind === 'receivables' && r.follow && r.follow.status === 'open' && r.follow.to === state.me));
     },
 
     /* ---- payments: append-only ---- */
@@ -298,6 +298,44 @@
       if (id === state.me) throw new Error('You cannot block yourself.');
       if (flag && m.role === 'admin' && activeAdmins().filter((a) => a.id !== id).length === 0) throw new Error('There must be at least one active admin.');
       m.blocked = !!flag; log((flag ? 'Blocked ' : 'Unblocked ') + m.name); save();
+    },
+    /* ---- follow-up jobs: the admin asks a team member to chase a client for payment ---- */
+    assignFollowUp(id, memberId, due, note) {
+      if (!S.isAdmin()) throw new Error('Only an admin can assign follow-ups.');
+      const r = state.receivables.find((x) => x.id === id), m = state.team.find((t) => t.id === memberId);
+      if (!r || !m) throw new Error('Record or person not found.');
+      if (m.blocked) throw new Error(m.name + ' is blocked.');
+      if (S.pendingOf('receivables', r) <= 0) throw new Error('This receivable is already paid.');
+      const prev = r.follow && r.follow.status === 'open' ? r.follow : null;
+      const at = new Date().toISOString();
+      r.follow = { to: memberId, by: state.me, at, due: due || '', note: (note || '').trim(), status: 'open', updates: prev ? prev.updates : [] };
+      r.follow.updates.push({ at, by: state.me, text: (prev ? 'Reassigned to ' : 'Assigned to ') + m.name + (r.follow.note ? ': ' + r.follow.note : '') });
+      log('Follow-up on ' + r.doc + ' assigned to ' + m.name); save();
+      return r;
+    },
+    addFollowUpUpdate(id, text, promise) {
+      const r = state.receivables.find((x) => x.id === id);
+      if (!r || !r.follow || r.follow.status !== 'open') throw new Error('There is no open follow-up on this record.');
+      if (!S.isAdmin() && r.follow.to !== state.me) throw new Error('This follow-up is assigned to someone else.');
+      text = (text || '').trim(); if (!text) throw new Error('Write what happened.');
+      r.follow.updates.push({ at: new Date().toISOString(), by: state.me, text, promise: promise || '' });
+      log('Follow-up update on ' + r.doc); save();
+    },
+    completeFollowUp(id) {
+      const r = state.receivables.find((x) => x.id === id);
+      if (!r || !r.follow || r.follow.status !== 'open') throw new Error('There is no open follow-up on this record.');
+      if (!S.isAdmin() && r.follow.to !== state.me) throw new Error('This follow-up is assigned to someone else.');
+      r.follow.status = 'done'; r.follow.doneAt = new Date().toISOString();
+      r.follow.updates.push({ at: r.follow.doneAt, by: state.me, text: 'Marked done' });
+      log('Follow-up on ' + r.doc + ' marked done'); save();
+    },
+    clearFollowUp(id) {
+      if (!S.isAdmin()) throw new Error('Only an admin can remove a follow-up.');
+      const r = state.receivables.find((x) => x.id === id); if (!r) return;
+      delete r.follow; log('Follow-up removed from ' + r.doc); save();
+    },
+    followUps() {
+      return state.receivables.filter((r) => r.follow && r.follow.status === 'open' && S.pendingOf('receivables', r) > 0 && (S.isAdmin() || r.follow.to === state.me));
     },
     assign(kind, id, memberId) {
       if (!S.isAdmin()) throw new Error('Only an admin can assign records.');
