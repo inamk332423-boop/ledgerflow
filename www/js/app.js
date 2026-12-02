@@ -90,8 +90,8 @@
     return `
       <div class="toolbar"><span class="muted">${S.can('approve_expenses') ? 'All team expenses' : 'Your expenses'}</span><button class="btn" data-act="new-expense">+ Add expense</button></div>
       ${list.length ? list.map((e) => `
-        <div class="card row">
-          <div><b>${esc(e.category)}</b><small>${esc(e.date)} · ${esc((st().team.find((t) => t.id === e.by) || {}).name || e.by)}${e.note ? ' · ' + esc(e.note) : ''}</small></div>
+        <div class="card row${e.invoice ? ' tap' : ''}"${e.invoice ? ' data-act="view-invoice" data-id="' + e.id + '"' : ''}>
+          <div><b>${esc(e.category)}</b><small>${esc(e.date)} · ${esc((st().team.find((t) => t.id === e.by) || {}).name || e.by)}${e.note ? ' · ' + esc(e.note) : ''} · ${e.invoice ? 'invoice attached' : 'no invoice'}</small></div>
           <div class="right"><b>${money(e.amount)}</b>${chip(e.status)}
             ${S.can('approve_expenses') && e.status === 'pending' ? `<div class="mini"><button class="btn sm" data-act="exp-status" data-id="${e.id}" data-s="approved">Approve</button><button class="btn sm ghost" data-act="exp-status" data-id="${e.id}" data-s="rejected">Reject</button></div>` : ''}
           </div>
@@ -382,7 +382,10 @@
       <div class="two"><div><label>Amount</label><input name="amount" type="number" step="0.01" min="0" inputmode="decimal"></div><div><label>Date</label><input name="date" type="date" value="${S.today()}"></div></div>
       <label>Category</label><select name="category">${opts(st().categories.map((c) => ({ v: c, t: c })))}</select>
       <label>Note</label><input name="note">
-      ${S.can('approve_expenses') ? '' : '<p class="muted">Your expense will wait for approval.</p>'}
+      <label>Invoice or receipt</label>
+      <input type="file" id="exp-file" name="invfile" accept="image/*,application/pdf">
+      <p class="muted" id="exp-info">Attach a photo or PDF of the invoice so it can be reviewed. Optional, but recommended.</p>
+      ${S.can('approve_expenses') ? '' : '<p class="muted">Your expense will be sent to the admin for approval.</p>'}
       <div class="btnrow"><button class="btn">Save</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>`);
   }
 
@@ -539,6 +542,25 @@
     $('#slip-file').value = ''; toast('Attach a photo or a PDF.', true);
   }
 
+  /* ---------- invoice attached to an expense ---------- */
+  let invoice = null;
+  function onInvoice(file) {
+    const info = $('#exp-info');
+    const set = (data) => { invoice = { data, name: file.name }; info.textContent = 'Attached: ' + file.name + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
+    if (/^image\//.test(file.type)) return compressImage(file, set);
+    if (file.type === 'application/pdf') {
+      if (file.size > 500 * 1024) { $('#exp-file').value = ''; return toast('PDF is over 500 KB. Attach a photo of the invoice instead.', true); }
+      const rd = new FileReader(); rd.onload = () => set(String(rd.result)); rd.readAsDataURL(file); return;
+    }
+    $('#exp-file').value = ''; toast('Attach a photo or a PDF.', true);
+  }
+  function dataUrlBlob(url) {
+    const m = String(url).match(/^data:([^;,]+)[^,]*;base64,(.*)$/); if (!m) return null;
+    const bin = atob(m[2]), b = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    return new Blob([b], { type: m[1] });
+  }
+
   /* ---------- PDF receipt: a small hand-written PDF, no library ---------- */
   function pdfStr(s) { return String(s == null ? '' : s).replace(/[^\x20-\x7E]/g, '?').replace(/([\\()])/g, '\\$1'); }
   function jpegInfo(dataUrl) {
@@ -690,6 +712,18 @@
 
   const actions = {
     close: closeModal,
+    'view-invoice': (el) => {
+      const e = st().expenses.find((x) => x.id === el.dataset.id); if (!e || !e.invoice) return;
+      const by = (st().team.find((t) => t.id === e.by) || {}).name || e.by;
+      const isPdf = e.invoice.startsWith('data:application/pdf');
+      modal('<h3>' + esc(e.category) + ' · ' + money(e.amount) + '</h3><p class="muted">' + esc(e.date) + ' · ' + esc(by) + (e.note ? ' · ' + esc(e.note) : '') + '</p><p>' + chip(e.status) + '</p>' +
+        (isPdf ? '<p><button class="btn" data-act="save-invoice" data-id="' + e.id + '">Download invoice PDF</button></p>' : '<img class="slipimg" alt="Invoice" src="' + e.invoice + '">') +
+        (S.can('approve_expenses') && e.status === 'pending' ? '<div class="btnrow"><button class="btn" data-act="exp-decide" data-id="' + e.id + '" data-s="approved">Approve</button><button class="btn ghost" data-act="exp-decide" data-id="' + e.id + '" data-s="rejected">Reject</button></div>' : '') +
+        '<div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>');
+    },
+    'exp-decide': (el) => { S.setExpenseStatus(el.dataset.id, el.dataset.s); closeModal(); render(); toast('Expense ' + el.dataset.s + '.'); },
+    'save-invoice': (el) => { const e = st().expenses.find((x) => x.id === el.dataset.id); const b = e && dataUrlBlob(e.invoice); if (b) saveFile(e.invoiceName || 'invoice.pdf', b); },
+    'save-slip': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); const b = p && dataUrlBlob(p.slip); if (b) saveFile(p.slipName || 'slip.pdf', b); },
     'receipt-pdf': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); if (p) saveFile('receipt-' + p.no + '.pdf', receiptPdf(p)); },
     'use-ref': (el) => { const i = document.querySelector('[name="ref"]'); if (i) { i.value = el.dataset.val; $('#slip-info').textContent = 'Reference set to ' + el.dataset.val + '.'; } },
     signout: () => { S.signOut(); showLock(); },
@@ -715,13 +749,13 @@
     'view-slip': (el) => {
       const p = st().payments.find((x) => x.id === el.dataset.id); if (!p || !p.slip) return;
       const isPdf = p.slip.startsWith('data:application/pdf');
-      modal('<h3>Payment slip · ' + esc(p.no) + '</h3>' + (isPdf ? '<p><a class="btn" href="' + p.slip + '" download="' + esc(p.slipName || 'slip.pdf') + '">Download PDF</a></p>' : '<img class="slipimg" alt="Payment slip" src="' + p.slip + '">') + '<div class="btnrow"><button class="btn ghost" data-act="receipt" data-id="' + p.id + '">Back to receipt</button><button class="btn ghost" data-act="close">Close</button></div>');
+      modal('<h3>Payment slip · ' + esc(p.no) + '</h3>' + (isPdf ? '<p><button class="btn" data-act="save-slip" data-id="' + p.id + '">Download PDF</button></p>' : '<img class="slipimg" alt="Payment slip" src="' + p.slip + '">') + '<div class="btnrow"><button class="btn ghost" data-act="receipt" data-id="' + p.id + '">Back to receipt</button><button class="btn ghost" data-act="close">Close</button></div>');
     },
     'rep-tab': (el) => { views._rep = el.dataset.tab; render(); },
     'rep-csv': (el) => download('ledgerflow-' + el.dataset.kind + '-report-' + S.today() + '.csv', reportCSV(el.dataset.kind), 'text/csv'),
     'new-record': (el) => recordForm(el.dataset.kind),
     'open-record': (el) => { resetSlip(); recordDetail(el.dataset.kind, el.dataset.id); },
-    'new-expense': expenseForm,
+    'new-expense': () => { invoice = null; expenseForm(); },
     'new-contact': () => contactForm(null),
     'open-contact': (el) => contactDetail(el.dataset.id),
     'edit-contact': (el) => contactForm(S.contact(el.dataset.id)),
@@ -771,7 +805,12 @@
       }
       S.addRecord(f.dataset.kind, d); closeModal(); render(); toast('Saved.');
     },
-    expense: (f) => { S.addExpense(fd(f)); closeModal(); render(); toast('Expense saved.'); },
+    expense: (f) => {
+      const d = fd(f); delete d.invfile;
+      if (invoice) { d.invoice = invoice.data; d.invoiceName = invoice.name; }
+      const e = S.addExpense(d); invoice = null; closeModal(); render();
+      toast(e.status === 'pending' ? 'Sent to the admin for approval.' : 'Expense saved.');
+    },
     payment: (f) => { const d = fd(f); delete d.slipfile; if (d.method === 'Bank' && slip) { d.slip = slip.data; d.slipName = slip.name; } const p = S.addPayment(f.dataset.kind, f.dataset.id, d); resetSlip(); render(); receipt(p.id); toast('Payment recorded.'); }
   };
 
@@ -805,6 +844,7 @@
     if (e.target.dataset && e.target.dataset.assignId) { guard(() => { S.assign(e.target.dataset.assignKind, e.target.dataset.assignId, e.target.value); toast('Assigned.'); }); }
     if (e.target.id === 'assign-new') { st().settings.assignNew = e.target.value; S.save(); toast('Saved.'); }
     if (e.target.id === 'pay-method') { const bank = e.target.value === 'Bank'; $('#bank-box').hidden = !bank; if (!bank) { resetSlip(); $('#slip-file').value = ''; $('#slip-info').textContent = 'Attach a photo or PDF of the bank slip. You can skip this.'; } }
+    if (e.target.id === 'exp-file') { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
     if (e.target.id === 'slip-file') { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
     if (e.target.id === 'imp-file' && e.target.files[0]) onFile(e.target.files[0]);
     if (e.target.id === 'imp-entity') { $('#imp-area').innerHTML = ''; $('#imp-file').value = ''; imp = null; }

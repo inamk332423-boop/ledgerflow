@@ -206,9 +206,16 @@
       const amount = round2(d.amount);
       if (!(amount > 0)) throw new Error('Amount must be greater than zero.');
       const e = { id: uid(), amount, category: d.category || 'Other', date: d.date || today(), note: d.note || '', by: state.me, status: S.can('approve_expenses') ? 'approved' : 'pending' };
+      if (d.invoice) {
+        if (String(d.invoice).length > 900000) throw new Error('That invoice file is too large. Use a smaller photo.');
+        e.invoice = d.invoice; e.invoiceName = d.invoiceName || 'invoice';
+      }
       state.expenses.push(e);
-      log('Expense ' + S.moneyText(amount) + ' (' + e.category + ')');
-      save();
+      log('Expense ' + S.moneyText(amount) + ' (' + e.category + ')' + (e.status === 'pending' ? ' sent for approval' : ''));
+      try { save(); } catch (err) {
+        state.expenses.pop(); state.activity.shift();
+        throw new Error('Device storage is full. Download a backup, then remove old attachments or data.');
+      }
       return e;
     },
     setExpenseStatus(id, status) {
