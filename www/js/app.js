@@ -43,7 +43,7 @@
         <div class="card stat"><small>Net position</small><b class="${t.net >= 0 ? 'pos' : 'neg'}">${money(t.net)}</b></div>
         <div class="card stat"><small>Expenses this month</small><b>${money(t.expenses)}</b></div>
       </div>
-      <div class="card"><h3>Recent payments</h3>${recent.length ? recent.map((p) => `<div class="row"><div><b>${esc(S.contactName(p.contactId))}</b><small>${esc(p.no)} · ${esc(p.date)} · ${esc(p.method)}</small></div><b class="${p.kind === 'receivables' ? 'pos' : 'neg'}">${p.kind === 'receivables' ? '+' : '−'}${money(p.amount)}</b></div>`).join('') : '<p class="muted">No payments recorded yet.</p>'}</div>
+      <div class="card"><h3>Recent payments</h3>${recent.length ? recent.map((p) => `<div class="row tap" data-act="open-contact" data-id="${p.contactId}"><div><b>${esc(S.contactName(p.contactId))}</b><small>${esc(p.no)} · ${esc(p.date)} · ${esc(p.method)}</small></div><b class="${p.kind === 'receivables' ? 'pos' : 'neg'}">${p.kind === 'receivables' ? '+' : '−'}${money(p.amount)}</b></div>`).join('') : '<p class="muted">No payments recorded yet.</p>'}</div>
       ${!st().contacts.length ? '<div class="card tip"><b>Start here:</b> add a contact, then create a receivable or payable. Tap <b>More → Sync Center</b> to import from Excel/CSV.</div>' : ''}`;
   };
 
@@ -143,7 +143,7 @@
       <div class="card"><h3>Last 6 months</h3>
         <div class="trend">${x.months.map((m) => '<div class="col"><div class="stack"><i class="y" style="height:' + Math.round((m.billed / max) * 100) + '%" title="' + L.billed + '"></i><i class="g" style="height:' + Math.round((m.settled / max) * 100) + '%" title="' + L.settled + '"></i></div><small>' + m.key.slice(5) + '</small></div>').join('')}</div>
         <p class="legend"><span class="dot y"></span>${L.billed} <span class="dot g"></span>${L.settled}</p></div>
-      <div class="card"><h3>${L.pays}</h3>${x.pays.length ? x.pays.slice().sort((p, q) => q.date.localeCompare(p.date)).slice(0, 10).map((p) => '<div class="row"><div><b>' + esc(S.contactName(p.contactId)) + '</b><small>' + esc(p.no) + ' · ' + esc(p.date) + ' · ' + esc(p.method) + '</small></div><b class="' + posCls + '">' + money(p.amount) + '</b></div>').join('') : '<p class="muted">No payments yet.</p>'}</div>
+      <div class="card"><h3>${L.pays}</h3>${x.pays.length ? x.pays.slice().sort((p, q) => q.date.localeCompare(p.date)).slice(0, 10).map((p) => '<div class="row tap" data-act="open-contact" data-id="' + p.contactId + '"><div><b>' + esc(S.contactName(p.contactId)) + '</b><small>' + esc(p.no) + ' · ' + esc(p.date) + ' · ' + esc(p.method) + '</small></div><b class="' + posCls + '">' + money(p.amount) + '</b></div>').join('') : '<p class="muted">No payments yet.</p>'}</div>
       <div class="btnrow"><button class="btn ghost" data-act="rep-csv" data-kind="${kind}">Download ${isR ? 'receivables' : 'payables'} report (CSV)</button></div>`;
   }
 
@@ -306,7 +306,7 @@
       <div class="btnrow"><button class="btn ghost" data-act="edit-contact" data-id="${id}">Edit</button>${c.phone && b.rec > 0 ? `<button class="btn ghost" data-act="remind-contact" data-id="${id}">WhatsApp reminder</button>` : ''}</div>
       <h4>Receivables</h4>${recs.map((r) => `<div class="row tap" data-act="open-record" data-kind="receivables" data-id="${r.id}"><div><b>${esc(r.doc)}</b><small>due ${esc(r.due)}</small></div><div class="right"><b>${money(S.pendingOf('receivables', r))}</b>${chip(S.statusOf('receivables', r))}</div></div>`).join('') || '<p class="muted">None.</p>'}
       <h4>Payables</h4>${pays.map((r) => `<div class="row tap" data-act="open-record" data-kind="payables" data-id="${r.id}"><div><b>${esc(r.doc)}</b><small>due ${esc(r.due)}</small></div><div class="right"><b>${money(S.pendingOf('payables', r))}</b>${chip(S.statusOf('payables', r))}</div></div>`).join('') || '<p class="muted">None.</p>'}
-      <h4>Payments</h4>${pm.map((p) => `<div class="row"><div><b>${money(p.amount)}</b><small>${esc(p.no)} · ${esc(p.date)} · ${p.kind === 'receivables' ? 'received' : 'paid'}</small></div></div>`).join('') || '<p class="muted">None.</p>'}
+      <h4>Payments</h4>${pm.map((p) => `<div class="row tap" data-act="open-record" data-kind="${p.kind}" data-id="${p.recordId}"><div><b>${money(p.amount)}</b><small>${esc(p.no)} · ${esc(p.date)} · ${p.kind === 'receivables' ? 'received' : 'paid'}</small></div></div>`).join('') || '<p class="muted">None.</p>'}
       <div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>`);
   }
 
