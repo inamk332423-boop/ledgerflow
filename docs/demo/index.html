@@ -1,0 +1,247 @@
+<title>LedgerFlow Setup Guide</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one calm column. Each step is a text column beside its phone screenshots; on a phone the screenshots drop below the text. */
+:root {
+  --bg: #f3f6f4;
+  --card: #ffffff;
+  --ink: #14211b;
+  --muted: #5a6a62;
+  --line: #dbe5df;
+  --brand: #059669;
+  --brand-ink: #065f46;
+  --brand-soft: #e3f4ec;
+  --warn: #92400e;
+  --warn-soft: #fdf1d8;
+  --term: #101c17;
+  --term-ink: #d7efe3;
+  --term-dim: #7fa392;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1511; --card: #15201b; --ink: #e5eee9; --muted: #98aaa1; --line: #26352e;
+    --brand: #34d399; --brand-ink: #a7f3d0; --brand-soft: #14352a; --warn: #fcd9a0; --warn-soft: #3a2a10;
+    --term: #0a120f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d1511; --card: #15201b; --ink: #e5eee9; --muted: #98aaa1; --line: #26352e;
+  --brand: #34d399; --brand-ink: #a7f3d0; --brand-soft: #14352a; --warn: #fcd9a0; --warn-soft: #3a2a10;
+  --term: #0a120f; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.65 var(--font-body); padding-block: 0 4rem; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1020px; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; line-height: 1.2; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(1.9rem, 4vw, 2.7rem); letter-spacing: -0.01em; }
+h2 { font-size: 1.55rem; }
+h3 { font-size: 1.05rem; }
+p { margin: 0; max-width: 62ch; }
+a { color: var(--brand-ink); }
+.top { padding-block: 3.2rem 2rem; display: grid; gap: 1rem; }
+.lead { font-size: 1.1rem; color: var(--muted); }
+.overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 0.6rem; }
+.ov { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 4px; text-decoration: none; color: inherit; }
+.ov b { font-family: var(--font-display); font-size: 1rem; }
+.ov span { color: var(--muted); font-size: 0.9rem; }
+.ov i { font-style: normal; font-family: var(--font-mono); font-size: 0.78rem; color: var(--brand-ink); }
+.step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 2.4rem; padding-block: 2.6rem; border-top: 1px solid var(--line); align-items: start; }
+.step > .text { display: grid; gap: 1rem; min-width: 0; }
+.tag { font-family: var(--font-mono); font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand-ink); }
+ol.do { margin: 0; padding-left: 1.3rem; display: grid; gap: 0.7rem; }
+ol.do li::marker { color: var(--brand); font-weight: 600; }
+.note { background: var(--brand-soft); border-radius: 10px; padding: 12px 14px; font-size: 0.95rem; max-width: 62ch; }
+.warn { background: var(--warn-soft); color: var(--warn); border-radius: 10px; padding: 12px 14px; font-size: 0.95rem; max-width: 62ch; }
+.warn b, .note b { font-weight: 600; }
+.shots { display: flex; flex-wrap: wrap; gap: 18px; min-width: 0; }
+figure { margin: 0; display: grid; gap: 8px; width: 214px; max-width: 100%; }
+.phone { border: 6px solid #1c2a24; border-radius: 26px; overflow: hidden; background: #fff; line-height: 0; }
+.phone img { width: 100%; height: auto; display: block; }
+figcaption { font-size: 0.85rem; line-height: 1.45; color: var(--muted); }
+figcaption b { color: var(--ink); font-weight: 600; }
+table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 500; }
+code { font-family: var(--font-mono); font-size: 0.85em; background: var(--brand-soft); padding: 1px 6px; border-radius: 5px; overflow-wrap: anywhere; }
+pre { margin: 0; background: var(--term); color: var(--term-ink); border-radius: 12px; padding: 14px 16px; font: 0.8rem/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+pre .d { color: var(--term-dim); }
+.cap { font-size: 0.82rem; color: var(--muted); margin-top: -0.3rem; }
+.paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 1rem; }
+.path { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
+.path b { font-family: var(--font-display); }
+.path span { color: var(--muted); font-size: 0.92rem; }
+footer { border-top: 1px solid var(--line); padding-top: 2rem; display: grid; gap: 1rem; }
+@media (max-width: 820px) {
+  .step { grid-template-columns: minmax(0, 1fr); gap: 1.4rem; padding-block: 2rem; }
+  figure { width: calc(50% - 9px); }
+}
+@media (max-width: 420px) { figure { width: 100%; max-width: 260px; } }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <span class="tag">Setup guide</span>
+    <h1>Connect your phones, your team and your accounting software</h1>
+    <p class="lead">Four steps, about an hour in total. The phone screens on this page are real captures from a test run: two phones, one sync server and a simulated accounting system.</p>
+    <nav class="overview" aria-label="Steps">
+      <a class="ov" href="#server"><i>about 10 min</i><b>Put the server online</b><span>One small program on a cloud host</span></a>
+      <a class="ov" href="#owner"><i>about 2 min</i><b>Connect the owner's phone</b><span>This phone becomes the admin</span></a>
+      <a class="ov" href="#staff"><i>about 2 min each</i><b>Add staff phones</b><span>One-time code per phone</span></a>
+      <a class="ov" href="#software"><i>about 1 hour</i><b>Connect your accounting software</b><span>Your developer, or CSV files</span></a>
+    </nav>
+  </header>
+
+  <section class="step" id="server">
+    <div class="text">
+      <span class="tag">Step 1</span>
+      <h2>Put the server online</h2>
+      <p>The server keeps one copy of your company data that every phone and your accounting software talk to. It has to run all day, so it lives on a cloud host.</p>
+      <ol class="do">
+        <li>Make an account with a cloud host that runs Docker or Node 22 (Render, Railway, Fly.io or a VPS).</li>
+        <li>Create a new service from the GitHub repository <code>inamk332423-boop/ledgerflow</code>. The <code>Dockerfile</code> in the root is picked up automatically.</li>
+        <li>Enter the settings from the table on the right.</li>
+        <li>Add a persistent disk and mount it at <code>/data</code>.</li>
+        <li>Deploy. The host gives you an address such as <code>https://ledgerflow-xyz.onrender.com</code>. Opening it shows the app.</li>
+      </ol>
+      <p class="warn"><b>Do not skip the disk.</b> Without a persistent disk the database is erased every time the host restarts. Free plans usually have no disk, so choose the smallest paid plan that includes one (a few dollars a month).</p>
+    </div>
+    <div class="text">
+      <div class="tbl">
+        <table>
+          <thead><tr><th>Setting</th><th>Value</th></tr></thead>
+          <tbody>
+            <tr><td>Source</td><td>the GitHub repository above</td></tr>
+            <tr><td>Start command, if you do not use Docker</td><td><code>node server/server.js</code></td></tr>
+            <tr><td>Node version, if you do not use Docker</td><td>22.13 or newer</td></tr>
+            <tr><td>Environment <code>SETUP_CODE</code></td><td>a secret you choose, for example <code>OWNER-7391</code></td></tr>
+            <tr><td>Environment <code>DATA_DIR</code></td><td><code>/data</code></td></tr>
+            <tr><td>Persistent disk</td><td>mounted at <code>/data</code>, 1 GB is plenty</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="cap">Every host has these same fields under different names. This guide has no screenshot of a hosting dashboard because each provider looks different and I cannot sign in to yours.</p>
+      <pre aria-label="What the server prints when it starts">LedgerFlow sync server listening on port 8787 (web app served too)
+Data folder: /data
+FIRST-TIME SETUP CODE: OWNER-7391   <span class="d">(enter it in the app: More &gt; Live Sync)</span></pre>
+      <p class="cap">Your host shows this in its Logs tab when the server starts. Keep the setup code for step 2.</p>
+    </div>
+  </section>
+
+  <section class="step" id="owner">
+    <div class="text">
+      <span class="tag">Step 2</span>
+      <h2>Connect the owner's phone</h2>
+      <p>The first phone to connect becomes the admin device and uploads your data to the server.</p>
+      <ol class="do">
+        <li>Open the app for the first time. It asks you to create an admin PIN of 4 to 6 digits. Enter it twice.</li>
+        <li>Tap <b>More</b>, then <b>Live Sync</b>.</li>
+        <li>Enter the server address, a name for this phone, and the setup code from step 1. Tap <b>Connect</b>.</li>
+        <li>The screen changes to <b>Connected</b> and shows the time of the last sync.</li>
+      </ol>
+      <p class="note">The setup code works once. After that, new devices join with codes the admin creates.</p>
+    </div>
+    <div class="shots">
+      <figure><div class="phone"><img src="img/01-create-admin-pin.jpg" alt="First launch asking for a new admin PIN"></div><figcaption><b>Create the admin PIN.</b> Shown once, on first launch.</figcaption></figure>
+      <figure><div class="phone"><img src="img/02-more-menu.jpg" alt="The More menu with Live Sync highlighted among the tiles"></div><figcaption><b>More menu.</b> Live Sync is next to Sync Center.</figcaption></figure>
+      <figure><div class="phone"><img src="img/03-owner-connect-form.jpg" alt="The Live Sync connect form filled in with server address, device name and setup code"></div><figcaption><b>Fill in the form.</b> Address, a name, the setup code.</figcaption></figure>
+      <figure><div class="phone"><img src="img/04-owner-connected.jpg" alt="Live Sync status showing Connected with the Add a device buttons below"></div><figcaption><b>Connected.</b> Below are the buttons that add more devices.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="step" id="staff">
+    <div class="text">
+      <span class="tag">Step 3</span>
+      <h2>Add staff phones</h2>
+      <p>Each staff phone needs its own one-time code from the owner. Repeat these steps for every phone.</p>
+      <ol class="do">
+        <li>On the owner's phone open <b>Live Sync</b> and tap <b>Add a device</b>, then <b>Staff phone</b>. A code appears. It is valid for 15 minutes and works once.</li>
+        <li>On the staff phone open the app. If it asks for an admin PIN, make up a temporary one. Then go to <b>More</b>, <b>Live Sync</b>, enter the server address and the code, and tap <b>Connect</b>.</li>
+        <li>The phone replaces its own data with the company data and returns to the sign-in screen.</li>
+        <li>The staff member picks their name and types their own PIN. The PIN is set by the owner under <b>More</b>, <b>Team &amp; access</b>.</li>
+      </ol>
+      <p class="note">Staff only see what the owner allows. In the last screen on the right, Ahmed sees four receivables: the ones assigned to him.</p>
+    </div>
+    <div class="shots">
+      <figure><div class="phone"><img src="img/05-staff-code.jpg" alt="Owner's phone showing a one-time staff phone code"></div><figcaption><b>Owner's phone.</b> The one-time code and the address to enter.</figcaption></figure>
+      <figure><div class="phone"><img src="img/06-staff-connect-form.jpg" alt="Staff phone connect form with the code entered"></div><figcaption><b>Staff phone.</b> Same form, with the new code.</figcaption></figure>
+      <figure><div class="phone"><img src="img/07-staff-signin.jpg" alt="Sign-in screen saying Connected, sign in with your account from the server"></div><figcaption><b>Sign in.</b> Choose your name and type your PIN. No OK button is needed.</figcaption></figure>
+      <figure><div class="phone"><img src="img/08-staff-receivables.jpg" alt="Staff member's receivables list showing only assigned invoices"></div><figcaption><b>Staff view.</b> Only the records assigned to this person.</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="step" id="software">
+    <div class="text">
+      <span class="tag">Step 4</span>
+      <h2>Connect your accounting software</h2>
+      <p>Your software is custom built, so the quickest route is for it to send its records to the server itself. Pick the option that fits.</p>
+      <h3>A. Your developer connects it (recommended)</h3>
+      <ol class="do">
+        <li>On the owner's phone: <b>Live Sync</b>, <b>Add a device</b>, <b>Office computer</b>. Copy the code.</li>
+        <li>Give your developer the code, the server address, and these two files from the repository: <code>docs/DEVELOPER-API.md</code> and <code>examples/software-push-example.js</code>.</li>
+        <li>They run the two commands shown on the right. The first trades the code for a secret token. The second sends a customer, an invoice and a payment, and reads back what the phones changed.</li>
+        <li>Your software then repeats that whenever records change and every minute or so to collect what phones created.</li>
+      </ol>
+      <h3>B. CSV files, no development</h3>
+      <p>Export customers, invoices, bills and payments as CSV from your software and import them under <b>More</b>, <b>Sync Center</b>. Each import is shown for review before it changes anything. This is manual, so do it daily or weekly.</p>
+      <h3>C. The connector program</h3>
+      <p>The <code>connector</code> folder automates option B on a PC. It is described in <code>docs/LIVE-SYNC.md</code>.</p>
+    </div>
+    <div class="text">
+      <pre aria-label="Real output from the developer example">$ curl -X POST http://localhost:8787/api/pair \
+    -H "Content-Type: application/json" \
+    -d '{"code":"EEFE-8D8D","name":"Accounting system"}'
+{"token":"79b826c7…(secret)","deviceId":"adb67762d6","role":"connector"}
+
+$ SERVER=http://localhost:8787 TOKEN=… node examples/software-push-example.js
+contacts x-CUST-1001 -&gt; ok rev 1
+receivables x-INV-5001 -&gt; ok rev 1
+payments x-PAY-9001 -&gt; ok rev 1
+changed on a phone: contacts 183dupp2okr {"name":"Riyadh Mart", …
+changed on a phone: receivables urw56bx2oks {"doc":"INV-0002", …
+<span class="d">… every record the phones created …</span>
+Next time start from since = 45</pre>
+      <p class="cap">Real output from the test run. The token is hidden here; keep yours secret like a password.</p>
+      <div class="shots">
+        <figure><div class="phone"><img src="img/11-software-invoice-arrived.jpg" alt="Owner's receivables list now including Example Trading Co sent by the accounting software"></div><figcaption><b>The result.</b> "Example Trading Co" came from the accounting software: a 2,500 invoice with 1,000 paid leaves 1,500.</figcaption></figure>
+        <figure><div class="phone"><img src="img/13-sync-center.jpg" alt="Sync Center screen with CSV import and export"></div><figcaption><b>Option B.</b> Sync Center imports and exports CSV files.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="working">
+    <div class="text">
+      <span class="tag">Day to day</span>
+      <h2>Check it is working</h2>
+      <p>Changes travel both ways within about 30 seconds while the app is open.</p>
+      <ol class="do">
+        <li>The owner opens a receivable and picks a team member under <b>Follow-up</b>, then taps <b>Assign follow-up</b>.</li>
+        <li>On the team member's phone a banner appears: "1 new follow-up for you". Tap it to open the list.</li>
+        <li>The owner's <b>Live Sync</b> screen lists every connected device, so a lost phone can be removed.</li>
+      </ol>
+      <p class="note">The app works offline. Changes made without a connection wait in a queue and are sent when the phone is back online.</p>
+    </div>
+    <div class="shots">
+      <figure><div class="phone"><img src="img/09-assign-follow-up.jpg" alt="Receivable window with the Follow-up section and Assign follow-up button"></div><figcaption><b>Owner assigns.</b> Pick a person, tap one button.</figcaption></figure>
+      <figure><div class="phone"><img src="img/10-staff-banner.jpg" alt="Staff dashboard with a banner announcing a new follow-up"></div><figcaption><b>Staff phone.</b> The banner appears after the next sync.</figcaption></figure>
+      <figure><div class="phone"><img src="img/12-devices.jpg" alt="Live Sync device list showing the owner phone, a staff phone and the accounting system"></div><figcaption><b>Devices.</b> Owner phone, a staff phone and the accounting system.</figcaption></figure>
+    </div>
+  </section>
+
+  <footer>
+    <h2>What the server checks for you</h2>
+    <div class="paths">
+      <div class="path"><b>Payments</b><span>A payment above the pending balance is refused. A saved payment can never be changed.</span></div>
+      <div class="path"><b>Numbers</b><span>If two phones pick the same invoice or receipt number, the later one is renumbered.</span></div>
+      <div class="path"><b>Conflicts</b><span>If two devices edit the same record, the admin chooses which copy to keep under Live Sync, Changes to review.</span></div>
+      <div class="path"><b>Backups</b><span>The data lives in <code>/data</code> on the host. Turn on the host's disk snapshots, or copy <code>/data/ledgerflow.db</code> regularly.</span></div>
+    </div>
+    <p class="cap">Every phone downloads all company data, and the PIN protects the app screens, not the stored data. Remove a lost phone from the Live Sync screen straight away. Full details are in <code>docs/LIVE-SYNC.md</code> and <code>docs/QUICK-START.md</code> in the repository.</p>
+  </footer>
+</div>
