@@ -58,3 +58,11 @@ input:focus,select:focus{outline:2px solid var(--em);border-color:transparent}
 .toast.show{opacity:1;transform:translateX(-50%)}.toast.bad{background:var(--red)}
 .receipt{border:1px dashed var(--line);border-radius:10px;padding:14px;text-align:center}.receipt table{width:100%;text-align:left;margin-top:8px}.receipt td{padding:4px 0}.receipt td:first-child{color:var(--mut)}
 @media print{body.printing>*:not(#modal){display:none!important}body.printing{padding:0;background:#fff;color:#000}body.printing .modal{position:static;display:block;background:none}body.printing .sheet{max-height:none;box-shadow:none}.noprint{display:none!important}}
+@media(min-width:600px){
+html{background:var(--line)}
+body{max-width:430px;margin:0 auto;min-height:100vh;background:var(--bg);box-shadow:0 0 0 1px var(--border,var(--line)),0 8px 40px rgba(15,23,42,.18)}
+.top,.tabs{left:50%;right:auto;width:430px;transform:translateX(-50%)}
+.grid4{grid-template-columns:1fr 1fr}
+.modal{left:50%;right:auto;width:430px;transform:translateX(-50%);align-items:flex-end}
+.sheet{border-radius:18px 18px 0 0}
+}
