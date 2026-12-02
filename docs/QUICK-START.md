@@ -17,7 +17,9 @@ The server is one small program (`server/`). It needs a place that runs 24 hours
 | Environment `DATA_DIR` | `/data` |
 | **Persistent disk** | mount one at `/data` (1 GB is plenty) |
 
-> **Important:** without a persistent disk the database is erased every time the host restarts. Free plans usually have no disk. Pay for the smallest plan that includes one (a few dollars a month).
+> **Using MongoDB instead of a disk?** Set `MONGODB_URI` (see [MONGODB.md](MONGODB.md)). Then no persistent disk is needed.
+
+> **Important:** without MongoDB and without a persistent disk the database is erased every time the host restarts. Free plans usually have no disk. Pay for the smallest plan that includes one (a few dollars a month).
 
 When it is running you get an address such as `https://ledgerflow-xyz.onrender.com`. Opening it shows the app. The setup code is the one you chose.
 

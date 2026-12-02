@@ -1,0 +1,12 @@
+{
+  "name": "ledgerflow-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LedgerFlow sync server. The mongodb driver is only needed when MONGODB_URI is set.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "mongodb": "^7.0.0"
+  }
+}
