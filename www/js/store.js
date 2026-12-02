@@ -7,7 +7,7 @@
 
   function defaults() {
     return {
-      settings: { company: 'My Company', currency: 'Rs', invoicePrefix: 'INV-', billPrefix: 'BILL-', nextInv: 1, nextBill: 1 },
+      settings: { company: 'My Company', currency: 'SAR', invoicePrefix: 'INV-', billPrefix: 'BILL-', nextInv: 1, nextBill: 1 },
       team: [{ id: 'admin', name: 'Admin', role: 'admin' }],
       me: 'admin',
       contacts: [], receivables: [], payables: [], payments: [], expenses: [],
@@ -18,7 +18,8 @@
   }
 
   let state;
-  try { state = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}')); }
+  try { state = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || '{}'));
+    if (state.settings && state.settings.currency === 'Rs') state.settings.currency = 'SAR'; }
   catch (e) { state = defaults(); }
 
   function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
@@ -29,9 +30,18 @@
     uid, today, round2, save,
     isAdmin: () => (S.user() || {}).role === 'admin',
     user: () => state.team.find((t) => t.id === state.me) || state.team[0],
-    money(n) {
+    moneyText(n) {
       const v = Number(n) || 0;
       return state.settings.currency + ' ' + v.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    },
+    /* HTML version: shows the Saudi Riyal sign when currency is SAR. Only use inside innerHTML. */
+    money(n) {
+      const v = Number(n) || 0;
+      const num = v.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+      const cur = state.settings.currency;
+      if (cur === 'SAR') return '<span class="sar" role="img" aria-label="Saudi riyal"></span>\u00a0' + num;
+      const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+      return String(cur).replace(/[&<>"']/g, (c) => map[c]) + '\u00a0' + num;
     },
     contact: (id) => state.contacts.find((c) => c.id === id),
     contactName: (id) => (S.contact(id) || { name: '(deleted)' }).name,
@@ -61,7 +71,7 @@
       const doc = (d.doc || '').trim() || (isR ? st.invoicePrefix + String(st.nextInv++).padStart(4, '0') : st.billPrefix + String(st.nextBill++).padStart(4, '0'));
       const rec = { id: uid(), doc, contactId: d.contactId, total, date: d.date || today(), due: d.due || d.date || today(), note: d.note || '', assignee: d.assignee || 'admin', extId: d.extId || '' };
       state[kind].push(rec);
-      log((isR ? 'Receivable ' : 'Payable ') + doc + ' ' + S.money(total) + ' for ' + S.contactName(rec.contactId));
+      log((isR ? 'Receivable ' : 'Payable ') + doc + ' ' + S.moneyText(total) + ' for ' + S.contactName(rec.contactId));
       save();
       return rec;
     },
@@ -85,10 +95,10 @@
       const amount = round2(d.amount);
       if (!(amount > 0)) throw new Error('Amount must be greater than zero.');
       const pend = S.pendingOf(kind, rec);
-      if (amount > pend) throw new Error('Amount is more than the pending balance (' + S.money(pend) + ').');
+      if (amount > pend) throw new Error('Amount is more than the pending balance (' + S.moneyText(pend) + ').');
       const p = { id: uid(), kind, recordId, contactId: rec.contactId, amount, date: d.date || today(), method: d.method || 'Cash', note: d.note || '', no: 'RCPT-' + String(state.payments.length + 1).padStart(5, '0'), by: state.me };
       state.payments.push(p);
-      log('Payment ' + p.no + ' ' + S.money(amount) + ' against ' + rec.doc);
+      log('Payment ' + p.no + ' ' + S.moneyText(amount) + ' against ' + rec.doc);
       save();
       return p;
     },
@@ -99,7 +109,7 @@
       if (!(amount > 0)) throw new Error('Amount must be greater than zero.');
       const e = { id: uid(), amount, category: d.category || 'Other', date: d.date || today(), note: d.note || '', by: state.me, status: S.isAdmin() ? 'approved' : 'pending' };
       state.expenses.push(e);
-      log('Expense ' + S.money(amount) + ' (' + e.category + ')');
+      log('Expense ' + S.moneyText(amount) + ' (' + e.category + ')');
       save();
       return e;
     },
@@ -165,7 +175,7 @@
     },
     switchUser(id) { state.me = id; save(); },
     saveSettings(d) {
-      Object.assign(state.settings, { company: d.company || 'My Company', currency: d.currency || 'Rs', invoicePrefix: d.invoicePrefix || 'INV-', billPrefix: d.billPrefix || 'BILL-' });
+      Object.assign(state.settings, { company: d.company || 'My Company', currency: d.currency || 'SAR', invoicePrefix: d.invoicePrefix || 'INV-', billPrefix: d.billPrefix || 'BILL-' });
       save();
     },
 

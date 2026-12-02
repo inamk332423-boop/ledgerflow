@@ -144,7 +144,7 @@
       <div class="card"><h3>Company</h3>
         <form data-submit="settings">
           <label>Company name</label><input name="company" value="${esc(s.company)}">
-          <div class="two"><div><label>Currency symbol</label><input name="currency" value="${esc(s.currency)}"></div>
+          <div class="two"><div><label>Currency (SAR shows the riyal sign)</label><input name="currency" value="${esc(s.currency)}"></div>
           <div><label>Invoice prefix</label><input name="invoicePrefix" value="${esc(s.invoicePrefix)}"></div></div>
           <label>Bill prefix</label><input name="billPrefix" value="${esc(s.billPrefix)}">
           <button class="btn">Save settings</button>
@@ -202,7 +202,8 @@
   function receipt(id) {
     const p = st().payments.find((x) => x.id === id); if (!p) return;
     const rec = st()[p.kind].find((x) => x.id === p.recordId) || {};
-    const text = `${st().settings.company}\nPayment receipt ${p.no}\nDate: ${p.date}\n${p.kind === 'receivables' ? 'Received from' : 'Paid to'}: ${S.contactName(p.contactId)}\nAgainst: ${rec.doc || ''}\nAmount: ${money(p.amount)}\nMethod: ${p.method}\nBalance after: ${money(rec.id ? S.pendingOf(p.kind, rec) : 0)}`;
+    const mt = (n) => S.moneyText(n);
+    const text = `${st().settings.company}\nPayment receipt ${p.no}\nDate: ${p.date}\n${p.kind === 'receivables' ? 'Received from' : 'Paid to'}: ${S.contactName(p.contactId)}\nAgainst: ${rec.doc || ''}\nAmount: ${mt(p.amount)}\nMethod: ${p.method}\nBalance after: ${mt(rec.id ? S.pendingOf(p.kind, rec) : 0)}`;
     modal(`<div class="receipt" id="receipt"><h3>${esc(st().settings.company)}</h3><p class="muted">Payment receipt</p>
       <table><tr><td>No.</td><td>${esc(p.no)}</td></tr><tr><td>Date</td><td>${esc(p.date)}</td></tr><tr><td>${p.kind === 'receivables' ? 'Received from' : 'Paid to'}</td><td>${esc(S.contactName(p.contactId))}</td></tr><tr><td>Against</td><td>${esc(rec.doc || '')}</td></tr><tr><td>Method</td><td>${esc(p.method)}</td></tr><tr><td>Amount</td><td><b>${money(p.amount)}</b></td></tr><tr><td>Balance after</td><td>${money(rec.id ? S.pendingOf(p.kind, rec) : 0)}</td></tr></table></div>
       <div class="btnrow noprint"><button class="btn" data-act="print">Print</button><button class="btn ghost" data-act="share" data-text="${esc(text)}">Share</button><button class="btn ghost" data-act="close">Close</button></div>`);

@@ -66,3 +66,4 @@ body{max-width:430px;margin:0 auto;min-height:100vh;background:var(--bg);box-sha
 .modal{left:50%;right:auto;width:430px;transform:translateX(-50%);align-items:flex-end}
 .sheet{border-radius:18px 18px 0 0}
 }
+.sar{display:inline-block;width:.82em;height:.92em;vertical-align:-.1em;background:currentColor;-webkit-mask:url(../img/sar.svg) center/contain no-repeat;mask:url(../img/sar.svg) center/contain no-repeat}
