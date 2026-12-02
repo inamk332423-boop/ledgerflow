@@ -65,3 +65,11 @@ cd android && gradlew.bat assembleDebug
 ```
 
 The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Preview in a browser with `npm run serve`. The standalone app stores data on the device (backup/restore is under More → Settings); the Live Sync server is not included.
+
+## Live Sync (phones, server and desktop software)
+
+The app can share data between phones and with your desktop accounting software. See [docs/LIVE-SYNC.md](docs/LIVE-SYNC.md) for the step-by-step setup.
+
+- `server/` is the sync server (Node 22.5+, no packages): `npm run server`
+- `connector/` runs on the office PC and syncs through CSV files or a SQLite database: `npm run connector`
+- `npm test` runs the automated tests for both

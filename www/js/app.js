@@ -246,16 +246,68 @@
       <div class="card"><h3>Import history</h3>${b.length ? b.map((x) => `<div class="row"><div><b>${esc(Sync.ENTITIES[x.entity].label)}</b><small>${new Date(x.at).toLocaleString()} · ${esc(x.file)}</small></div><small class="right">${x.counts.NEW} new · ${x.counts.UPDATE} upd · ${x.counts.SKIP} skip · ${x.counts.ERROR} err</small></div>`).join('') : '<p class="muted">No imports yet.</p>'}</div>`;
   };
 
-  views.live = () => `
-    <div class="card"><h3>Live Sync</h3>
-      <p class="muted">Live Sync links this app to your office accounting database through a connector installed on an always-on office PC. It needs a LedgerFlow sync server, which is <b>not part of this standalone app build</b>. Until that server exists, use <b>Sync Center</b> (Excel/CSV).</p>
-      <label>Sync server URL (for later)</label>
-      <input id="live-url" placeholder="https://your-server.example.com" value="${esc(st().live.serverUrl)}">
-      <div class="btnrow"><button class="btn" data-act="live-save">Save</button></div>
-    </div>
-    <div class="card"><h3>Rules the bridge will follow</h3>
-      <ul class="list"><li>A stable external ID on both sides</li><li>Payments are append-only and tied to a specific invoice</li><li>One owner per record type</li><li>Conflicts are shown for an admin to decide — nothing is overwritten silently</li><li>Take a full database backup before the first live run</li></ul>
-    </div>`;
+  /* ---------- Live Sync: phones, the office computer and the shared server ---------- */
+  const shorten = (v) => { const s = v === undefined ? '(empty)' : typeof v === 'string' ? v : JSON.stringify(v); return s.length > 40 ? s.slice(0, 40) + '…' : s; };
+  const kindLabel = (d) => (d.kind === 'connector' ? 'Office computer' : d.role === 'admin' ? 'Admin phone' : 'Staff phone');
+  function liveConnectCard() {
+    const l = st().live;
+    return '<div class="card"><h3>Connect to your server</h3><p class="muted">Live Sync keeps every phone and your office computer on the same data. Ask your administrator for the server address and a code. The very first device uses the setup code the server prints when it starts.</p>' +
+      '<label>Server address</label><input id="live-url" placeholder="https://your-server.example.com" value="' + esc(l.serverUrl) + '" autocapitalize="off" autocorrect="off">' +
+      '<label>This device\'s name</label><input id="live-name" value="' + esc(l.deviceName || 'My phone') + '">' +
+      '<label>Setup or pairing code</label><input id="live-code" placeholder="XXXX-XXXX" autocapitalize="characters" autocomplete="off">' +
+      '<div class="btnrow"><button class="btn" data-act="live-connect">Connect</button></div><p class="muted" id="live-msg"></p></div>';
+  }
+  function liveStatusCard() {
+    const l = st().live, when = l.lastSync ? new Date(l.lastSync).toLocaleTimeString() : 'not yet';
+    const tag = l.lastError ? '<span class="chip rejected">Problem</span>' : Live.isRunning() ? '<span class="chip pending">Syncing…</span>' : '<span class="chip approved">Connected</span>';
+    return '<div class="card"><div class="cardhead"><h3>Live Sync</h3>' + tag + '</div>' +
+      '<div class="row"><small>Server</small><span>' + esc(l.serverUrl) + '</span></div>' +
+      '<div class="row"><small>This device</small><span>' + esc(l.deviceName) + ' · ' + (l.role === 'admin' ? 'Admin phone' : 'Staff phone') + '</span></div>' +
+      '<div class="row"><small>Last sync</small><span>' + when + '</span></div>' +
+      '<div class="row"><small>Waiting to send</small><span>' + Live.pendingCount() + '</span></div>' +
+      (l.lastError ? '<p class="neg">' + esc(l.lastError) + '</p>' : '') +
+      '<div class="btnrow"><button class="btn" data-act="live-sync-now">Sync now</button><button class="btn ghost" data-act="live-disconnect">Disconnect</button></div></div>';
+  }
+  function conflictRow(x) {
+    const keys = Array.from(new Set(Object.keys(x.mine).concat(Object.keys(x.theirs)))).filter((k) => k !== 'slip' && k !== 'invoice' && JSON.stringify(x.mine[k]) !== JSON.stringify(x.theirs[k]));
+    return '<div class="card fu"><b>' + esc(x.coll) + ' · ' + esc(x.theirs.name || x.theirs.doc || x.docId) + '</b>' +
+      keys.slice(0, 5).map((k) => '<div class="row"><small>' + esc(k) + ': server <b>' + esc(shorten(x.theirs[k])) + '</b> · changed copy <b>' + esc(shorten(x.mine[k])) + '</b></small></div>').join('') +
+      '<div class="btnrow"><button class="btn sm ghost" data-act="live-resolve" data-id="' + x.id + '" data-keep="server">Keep server copy</button><button class="btn sm" data-act="live-resolve" data-id="' + x.id + '" data-keep="mine">Keep changed copy</button></div></div>';
+  }
+  function liveAdminCards() {
+    const c = Live.cached(), me = st().live.deviceId;
+    let h = '<div class="card"><h3>Add a device</h3><p class="muted">Make a one-time code (valid for 15 minutes), then enter it on the other device.</p><div class="btnrow">' +
+      '<button class="btn ghost" data-act="live-code" data-kind="phone">Staff phone</button><button class="btn ghost" data-act="live-code" data-kind="admin-phone">Another admin phone</button><button class="btn ghost" data-act="live-code" data-kind="connector">Office computer</button></div></div>';
+    if (!c) return h + '<div class="card"><p class="muted">Loading devices…</p></div>';
+    h += '<div class="card"><h3>Devices</h3>' + (c.error ? '<p class="neg">' + esc(c.error) + '</p>' : '') +
+      c.devices.filter((d) => !d.revoked).map((d) => '<div class="row"><div><b>' + esc(d.name) + (d.id === me ? ' (this device)' : '') + '</b><small>' + kindLabel(d) + (d.lastSeen ? ' · seen ' + esc(new Date(d.lastSeen).toLocaleString()) : '') + '</small></div>' + (d.id === me ? '' : '<button class="btn sm ghost" data-act="live-revoke" data-id="' + d.id + '">Remove</button>') + '</div>').join('') + '</div>';
+    return h + '<div class="card"><h3>Changes to review</h3>' + (c.conflicts.length ? '<p class="muted">Two devices changed the same record. Nothing was overwritten. Choose which copy to keep.</p>' + c.conflicts.map(conflictRow).join('') : '<p class="muted">No conflicts.</p>') + '</div>';
+  }
+  views.live = () => {
+    const l = st().live;
+    if (!l.token) return liveConnectCard();
+    return liveStatusCard() + (l.role === 'admin' ? liveAdminCards() : '') +
+      (l.rejected.length ? '<div class="card"><h3>Refused by the server</h3><p class="muted">The server checks every payment and total. These were not accepted.</p>' + l.rejected.map((x) => '<div class="row"><small>' + esc(new Date(x.at).toLocaleString()) + ' — ' + esc(x.text) + '</small></div>').join('') + '<div class="btnrow"><button class="btn sm ghost" data-act="live-clear-rejected">Clear</button></div></div>' : '');
+  };
+  async function liveConnectNow() {
+    const msg = (t) => { const m = $('#live-msg'); if (m) m.textContent = t; };
+    try {
+      msg('Connecting…');
+      const url = $('#live-url').value, code = $('#live-code').value, name = ($('#live-name').value || 'My phone').trim();
+      const p = await Live.probe(url);
+      if (p.seq > 0 && p.serverId !== st().live.serverId && Live.hasLocalData() && !confirm('This server already holds company data. Replace the data on this phone with the data from the server?')) return msg('');
+      const r = await Live.connect(url, code, name);
+      if (r.adopted) { S.signOut(); showLock('Connected. Sign in with your account from the server.'); toast('Connected. This phone now has the server data.'); }
+      else { render(); toast(r.firstDevice ? 'Server set up. This phone is the admin device.' : 'Connected.'); }
+    } catch (e) { msg(e.message); }
+  }
+  function codeDialog(kind, code, expires) {
+    const url = st().live.serverUrl;
+    const how = kind === 'connector'
+      ? '<p>On the office computer, in the connector folder, run:</p><p><code>node connector.js pair --server ' + esc(url) + ' --code ' + esc(code) + '</code></p>'
+      : '<p>On the other phone open LedgerFlow, then <b>More → Live Sync</b>. Enter this server address and the code:</p><p><b>' + esc(url) + '</b></p>';
+    modal('<h3>' + (kind === 'connector' ? 'Office computer' : kind === 'admin-phone' ? 'Another admin phone' : 'Staff phone') + '</h3><div class="bigcode">' + esc(code) + '</div>' + how + '<p class="muted">Valid until ' + esc(new Date(expires).toLocaleTimeString()) + '. It works once.</p><div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>');
+  }
 
   function adminSettings() {
     const s = st().settings;
@@ -437,7 +489,9 @@
   function afterSignIn() {
     hideLock();
     if (location.hash && location.hash !== '#home') location.hash = '#home';
-    render(); toast('Welcome, ' + S.user().name);
+    render();
+    const nf = S.newFollowUps().length;
+    toast(nf ? 'Welcome, ' + S.user().name + '. You have ' + nf + ' new follow-up' + (nf > 1 ? 's' : '') + '.' : 'Welcome, ' + S.user().name);
   }
 
   function permCount(m) { return Object.keys(m.perm || {}).filter((k) => m.perm[k]).length; }
@@ -555,7 +609,7 @@
     let h = '<h4>Follow-up</h4>';
     if (f) {
       const late = f.due && f.due < S.today();
-      h += '<div class="card fu"><p><b>' + esc(nameOf(f.to)) + '</b> is following up' + (f.due ? ' · by <b class="' + (late ? 'neg' : '') + '">' + esc(f.due) + '</b>' + (late ? ' (late)' : '') : '') + '</p>' +
+      h += '<div class="card fu"><p><b>' + esc(nameOf(f.to)) + '</b> is following up · assigned ' + esc(new Date(f.at).toLocaleDateString()) + '</p>' +
         (f.note ? '<p class="muted">' + esc(f.note) + '</p>' : '') +
         f.updates.slice(-4).map((u) => '<div class="row"><small>' + esc(new Date(u.at).toLocaleDateString()) + ' · ' + esc(nameOf(u.by)) + ' — ' + esc(u.text) + (u.promise ? ' · promised ' + esc(u.promise) : '') + '</small></div>').join('');
       if (isA || f.to === me) {
@@ -572,7 +626,7 @@
     if (isA) {
       const members = st().team.filter((t) => !t.blocked).map((m) => ({ v: m.id, t: m.name }));
       h += '<form data-submit="followup" data-id="' + r.id + '"><label>' + (f ? 'Reassign follow-up to' : 'Assign follow-up to') + '</label><select name="to">' + opts([{ v: '', t: 'Choose a person…' }].concat(members), f ? f.to : '') + '</select>' +
-        '<div class="two"><div><label>Follow up by</label><input name="due" type="date" value="' + addDays(3) + '"></div><div><label>Note (optional)</label><input name="note" placeholder="e.g. Call before Thursday"></div></div>' +
+
         '<button class="btn">' + (f ? 'Reassign' : 'Assign follow-up') + '</button></form>';
     }
     return h;
@@ -581,14 +635,20 @@
     const f = r.follow, late = f.due && f.due < S.today(), last = f.updates[f.updates.length - 1];
     const wa = '<button class="wa" data-act="remind" data-id="' + r.id + '" aria-label="WhatsApp reminder" title="WhatsApp reminder">' + WA_SVG + '</button>';
     return '<div class="' + (nested ? '' : 'card ') + 'row tap rowline fu2" data-act="open-record" data-kind="receivables" data-id="' + r.id + '"><div class="nm2"><b>' + esc(S.contactName(r.contactId)) + '</b><small>' +
-      (S.isAdmin() ? esc(nameOf(f.to)) + ' · ' : '') + (f.due ? 'by ' + esc(f.due) + (late ? ' (late)' : '') : 'no date') + (last ? ' · ' + esc(last.text) : '') + '</small></div><b class="amt">' + money(S.pendingOf('receivables', r)) + '</b>' + wa + '</div>';
+      (S.isAdmin() ? esc(nameOf(f.to)) + ' · ' : '') + 'assigned ' + esc(new Date(f.at).toLocaleDateString()) + (last ? ' · ' + esc(last.text) : '') + '</small></div><b class="amt">' + money(S.pendingOf('receivables', r)) + '</b>' + wa + '</div>';
   }
   const fuSorted = () => S.followUps().slice().sort((a, b) => (a.follow.due || '9999').localeCompare(b.follow.due || '9999'));
   function fuCard() {
     const list = fuSorted(); if (!list.length) return '';
     const late = list.filter((r) => r.follow.due && r.follow.due < S.today()).length;
-    return '<div class="card"><div class="cardhead"><h3>Follow-ups</h3><b>' + list.length + (late ? ' · <span class="neg">' + late + ' late</span>' : '') + '</b></div>' +
+    return '<div class="card"><div class="cardhead"><h3>Follow-ups</h3><b>' + list.length + '</b></div>' +
       list.slice(0, 3).map((r) => fuRow(r, true)).join('') + '<div class="btnrow"><a class="btn ghost sm" href="#followups">View all</a></div></div>';
+  }
+  /* small banner shown to a team member when the admin has assigned them a new follow-up */
+  function noticeHtml() {
+    const fresh = S.newFollowUps(); if (!fresh.length) return '';
+    const names = fresh.slice(0, 2).map((r) => esc(S.contactName(r.contactId))).join(', ') + (fresh.length > 2 ? ' +' + (fresh.length - 2) : '');
+    return '<div class="card notice"><div data-act="fu-open-new" class="tap"><b>' + fresh.length + ' new follow-up' + (fresh.length > 1 ? 's' : '') + ' for you</b><small>' + names + ' · tap to open</small></div><button class="linkbtn" data-act="fu-seen" aria-label="Dismiss">Got it</button></div>';
   }
   views.followups = () => {
     const list = fuSorted();
@@ -766,6 +826,8 @@
 
   const actions = {
     close: closeModal,
+    'fu-seen': () => { S.markFollowSeen(); render(true); },
+    'fu-open-new': () => { S.markFollowSeen(); if (location.hash === '#followups') render(true); else location.hash = '#followups'; },
     'fu-done': (el) => { S.completeFollowUp(el.dataset.id); render(true); recordDetail('receivables', el.dataset.id); toast('Follow-up marked done.'); },
     'fu-clear': (el) => { if (!confirm('Remove this follow-up?')) return; S.clearFollowUp(el.dataset.id); render(true); recordDetail('receivables', el.dataset.id); toast('Follow-up removed.'); },
     'view-invoice': (el) => {
@@ -826,7 +888,13 @@
     sample: () => { if (confirm('Replace ALL data on this device with sample data?')) { S.loadSample(); location.hash = '#home'; showLock(); toast('Sample data loaded. Sign in as Admin with PIN 1234.'); } },
     reset: () => { if (confirm('Erase ALL data on this device? This cannot be undone. Download a backup first.')) { S.reset(); showLock(); toast('All data erased.'); } },
     export: (el) => download('ledgerflow-' + el.dataset.e + '-' + S.today() + '.csv', Sync.exportCSV(el.dataset.e, st().profiles.find((p) => p.entity === el.dataset.e)), 'text/csv'),
-    'live-save': () => { st().live.serverUrl = $('#live-url').value.trim(); S.save(); toast('Saved.'); },
+    'live-connect': () => { liveConnectNow(); },
+    'live-sync-now': () => { Live.sync().then(() => { render(true); toast(st().live.lastError || 'Synced.', !!st().live.lastError); }); },
+    'live-disconnect': () => { if (confirm('Disconnect this device? Its data stays on the phone but stops syncing.')) { Live.disconnect(); render(); toast('Disconnected.'); } },
+    'live-code': (el) => { Live.codes(el.dataset.kind).then((r) => codeDialog(el.dataset.kind, r.code, r.expires)).catch((e) => toast(e.message, true)); },
+    'live-revoke': (el) => { if (!confirm('Remove this device? It will lose access to the server.')) return; Live.revoke(el.dataset.id).then(() => Live.loadAdmin(true)).then(() => { render(true); toast('Device removed.'); }).catch((e) => toast(e.message, true)); },
+    'live-resolve': (el) => { Live.resolve(el.dataset.id, el.dataset.keep).then(() => Live.loadAdmin(true)).then(() => { render(true); toast('Saved.'); }).catch((e) => toast(e.message, true)); },
+    'live-clear-rejected': () => { Live.clearRejected(); render(true); },
     stage: () => guard(() => {
       const mapping = currentMapping(); const def = Sync.ENTITIES[imp.entity];
       const miss = def.required.filter((f) => mapping[f] === '');
@@ -852,7 +920,7 @@
     setpin: (f) => { S.setPin(f.dataset.id, fd(f).pin); closeModal(); render(); toast('PIN saved.'); },
     followup: (f) => {
       const d = fd(f); if (!d.to) throw new Error('Choose who will follow up.');
-      S.assignFollowUp(f.dataset.id, d.to, d.due, d.note); render(true); recordDetail('receivables', f.dataset.id); toast('Follow-up assigned to ' + nameOf(d.to) + '.');
+      S.assignFollowUp(f.dataset.id, d.to); render(true); recordDetail('receivables', f.dataset.id); toast('Follow-up assigned to ' + nameOf(d.to) + '.');
     },
     fupdate: (f) => { const d = fd(f); S.addFollowUpUpdate(f.dataset.id, d.text, d.promise); render(true); recordDetail('receivables', f.dataset.id); toast('Update saved.'); },
     mypin: (f) => { const d = fd(f); S.changeOwnPin(d.cur, d.pin); f.reset(); toast('Your PIN was changed.'); },
@@ -933,7 +1001,11 @@
     document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === r || (a.dataset.tab === 'more' && !TABS.includes(r))));
     document.querySelectorAll('.tabs a').forEach((a) => { const t = a.dataset.tab; a.style.display = (t === 'home' || t === 'more' || allowed(t)) ? '' : 'none'; });
     $('#back').style.visibility = r === 'home' ? 'hidden' : 'visible';
-    $('#view').innerHTML = views[r]();
+    $('#view').innerHTML = noticeHtml() + views[r]();
+    if (r === 'followups') { S.markFollowSeen(); }
+    if (r === 'live' && st().live.token && st().live.role === 'admin') {
+      Live.loadAdmin().then((c) => { if (c && c !== render._seen && route() === 'live') { render._seen = c; render(true); } });
+    }
     if (!keepQuery) window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', () => render());
@@ -950,7 +1022,16 @@
       else capApp.exitApp();
     });
   }
+  Live.onChange((info) => {
+    if (info.syncing) return;
+    if (!S.signedIn()) { if (lockOpen()) { if (info.pulled) drawLock(); } else showLock(); return; }
+    if (!(info.pulled || info.pushed || info.error || info.disconnected)) return;
+    const a = document.activeElement;
+    if (!(a && $('#view').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) render(true);
+    if (info.newFollow) toast('New follow-up assigned to you.');
+  });
   if (S.signedIn()) render(); else showLock();
+  Live.start();
 
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

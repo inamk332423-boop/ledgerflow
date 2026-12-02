@@ -1,0 +1,223 @@
+/* LedgerFlow live sync client: keeps this phone and the shared server in step. The app always works offline first. */
+(function () {
+  const ORDER = ['contacts', 'team', 'settings', 'categories', 'receivables', 'payables', 'payments', 'expenses'];
+  const ADMIN_COLLS = ['team', 'settings', 'categories'];
+  const BUSINESS = ['contacts', 'receivables', 'payables', 'payments', 'expenses'];
+  let running = false, debounce = null, started = false, adminCache = null, adminAt = 0;
+  const listeners = [];
+  const L = () => S.state.live;
+
+  /* ---- fingerprints, so only changed records are sent ---- */
+  function hash(str) {
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < str.length; i++) { const ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+  function stable(v) {
+    if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}';
+    return JSON.stringify(v);
+  }
+  const sigOf = (d) => hash(stable(d));
+
+  /* ---- records as the server sees them ---- */
+  function listDocs(coll) {
+    const s = S.state;
+    if (coll === 'settings') return [{ id: 'main', company: s.settings.company, currency: s.settings.currency, invoicePrefix: s.settings.invoicePrefix, billPrefix: s.settings.billPrefix, assignNew: s.settings.assignNew || 'creator' }];
+    if (coll === 'categories') return [{ id: 'main', list: s.categories.slice() }];
+    return s[coll];
+  }
+  function setDoc(coll, data) {
+    const s = S.state;
+    if (coll === 'settings') { ['company', 'currency', 'invoicePrefix', 'billPrefix', 'assignNew'].forEach((k) => { if (data[k] !== undefined) s.settings[k] = data[k]; }); return; }
+    if (coll === 'categories') { s.categories = (data.list || []).slice(); return; }
+    const arr = s[coll], i = arr.findIndex((x) => x.id === data.id);
+    if (i >= 0) arr[i] = data; else arr.push(data);
+  }
+  function removeDoc(coll, id) { const arr = S.state[coll]; if (Array.isArray(arr)) { const i = arr.findIndex((x) => x.id === id); if (i >= 0) arr.splice(i, 1); } }
+  const getLocal = (coll, id) => listDocs(coll).find((x) => x.id === id);
+  const mark = (coll, id, rev, sig) => { const l = L(); (l.sig[coll] = l.sig[coll] || {})[id] = sig; (l.rev[coll] = l.rev[coll] || {})[id] = rev; };
+  const revOf = (coll, id) => ((L().rev[coll] || {})[id]) || 0;
+
+  function collect() {
+    const admin = L().role === 'admin', out = [];
+    ORDER.forEach((coll) => {
+      if (!admin && ADMIN_COLLS.includes(coll)) return;
+      const sigs = L().sig[coll] || {};
+      listDocs(coll).forEach((d) => { const sg = sigOf(d); if (sigs[d.id] !== sg) out.push({ coll, id: d.id, baseRev: revOf(coll, d.id), data: d, sig: sg }); });
+    });
+    return out;
+  }
+  const pendingCount = () => (L().token ? collect().length : 0);
+
+  function describe(coll, d) {
+    const cur = S.state.settings.currency;
+    if (coll === 'payments') return 'Payment of ' + cur + ' ' + d.amount;
+    if (coll === 'receivables' || coll === 'payables') return (coll === 'receivables' ? 'Invoice ' : 'Bill ') + (d.doc || d.id);
+    if (coll === 'contacts') return 'Contact ' + (d.name || d.id);
+    if (coll === 'expenses') return 'Expense ' + cur + ' ' + d.amount;
+    return coll + ' ' + d.id;
+  }
+  function reject(coll, d, reason) {
+    const l = L(); l.rejected.unshift({ at: new Date().toISOString(), text: describe(coll, d) + ': ' + reason }); l.rejected = l.rejected.slice(0, 30);
+  }
+
+  /* ---- talking to the server ---- */
+  function normalizeUrl(u) {
+    u = String(u || '').trim().replace(/\/+$/, '');
+    if (!u) throw new Error('Enter the server address.');
+    if (!/^https?:\/\//i.test(u)) u = (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:|$)/i.test(u) ? 'http://' : 'https://') + u;
+    return u;
+  }
+  async function api(method, url, body, opt) {
+    const l = L(), o = opt || {}, ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 25000);
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (!o.noAuth) headers.Authorization = 'Bearer ' + l.token;
+      const r = await fetch((o.base || l.serverUrl) + url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { const e = new Error(j.error || 'Server error ' + r.status); e.status = r.status; throw e; }
+      return j;
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('The server did not answer in time.');
+      if (e instanceof TypeError) throw new Error('Cannot reach the server. Check the address and your connection.');
+      throw e;
+    } finally { clearTimeout(timer); }
+  }
+
+  async function pushAll() {
+    const changes = collect(); if (!changes.length) return 0;
+    let i = 0;
+    while (i < changes.length) {
+      const part = []; let size = 0;
+      while (i < changes.length && part.length < 40 && (part.length === 0 || size < 3e6)) { size += stable(changes[i].data).length; part.push(changes[i++]); }
+      const res = await api('POST', '/api/push', { changes: part.map((c) => ({ coll: c.coll, id: c.id, baseRev: c.baseRev, data: c.data })) });
+      res.results.forEach((r, k) => {
+        const c = part[k];
+        if (r.status === 'ok') {
+          if (r.data) { setDoc(c.coll, r.data); mark(c.coll, c.id, r.rev, sigOf(getLocal(c.coll, c.id) || r.data)); } else mark(c.coll, c.id, r.rev, c.sig);
+        } else if (r.status === 'conflict') {
+          if (r.data) { setDoc(c.coll, r.data); mark(c.coll, c.id, r.rev, sigOf(getLocal(c.coll, c.id) || r.data)); }
+        } else if (c.coll === 'payments') {
+          removeDoc('payments', c.id); reject(c.coll, c.data, r.reason);
+        } else {
+          if (r.data) { setDoc(c.coll, r.data); mark(c.coll, c.id, r.rev, sigOf(getLocal(c.coll, c.id) || r.data)); } else mark(c.coll, c.id, revOf(c.coll, c.id), c.sig);
+          reject(c.coll, c.data, r.reason);
+        }
+      });
+    }
+    return changes.length;
+  }
+
+  async function pullAll() {
+    let changed = 0;
+    for (;;) {
+      const out = await api('GET', '/api/state?since=' + L().cursor + '&limit=200');
+      out.changes.forEach((c) => {
+        if (c.rev <= revOf(c.coll, c.id)) return;
+        const local = getLocal(c.coll, c.id), had = (L().sig[c.coll] || {})[c.id];
+        if (local && had !== undefined && sigOf(local) !== had) return;   /* edited here and not sent yet: the next send settles it */
+        if (c.deleted) { removeDoc(c.coll, c.id); mark(c.coll, c.id, c.rev, ''); }
+        else { setDoc(c.coll, c.data); mark(c.coll, c.id, c.rev, sigOf(getLocal(c.coll, c.id))); }
+        changed++;
+      });
+      L().cursor = out.seq;
+      if (!out.more) break;
+    }
+    return changed;
+  }
+
+  /* invoice and bill numbers carry on from the highest one anyone has used */
+  function fixCounters() {
+    const st = S.state.settings;
+    const top = (arr, prefix) => arr.reduce((m, r) => { const d = String(r.doc || ''); const t = d.startsWith(prefix) ? d.slice(prefix.length) : ''; return /^\d+$/.test(t) ? Math.max(m, Number(t)) : m; }, 0);
+    st.nextInv = Math.max(st.nextInv || 1, top(S.state.receivables, st.invoicePrefix) + 1);
+    st.nextBill = Math.max(st.nextBill || 1, top(S.state.payables, st.billPrefix) + 1);
+    if (!S.state.team.length) S.state.team.push({ id: 'admin', name: 'Admin', role: 'admin', blocked: false, perm: {} });
+    if (!S.state.team.some((t) => t.id === S.state.me)) S.state.me = S.state.team[0].id;
+  }
+
+  function emit(info) { listeners.forEach((f) => { try { f(info); } catch (e) { /* a listener must not stop syncing */ } }); }
+
+  let inflight = null;
+  function sync() {
+    const l = L(); if (!l.token) return Promise.resolve();
+    if (running) return inflight;
+    running = true; emit({ syncing: true });
+    inflight = run(l).finally(() => { running = false; });
+    return inflight;
+  }
+  async function run(l) {
+    try {
+      const before = S.newFollowUps().length;
+      const pushed = await pushAll();
+      const pulled = await pullAll();
+      fixCounters();
+      l.lastSync = new Date().toISOString(); l.lastError = '';
+      S.saveQuiet();
+      emit({ pushed, pulled, newFollow: S.newFollowUps().length > before });
+    } catch (e) {
+      l.lastError = e.status === 401 ? 'This device was removed from the server. Pair it again.' : e.message;
+      S.saveQuiet(); emit({ error: l.lastError });
+    }
+  }
+  function touch() { if (!L().token) return; clearTimeout(debounce); debounce = setTimeout(sync, 2000); }
+  function start() {
+    if (started) return; started = true;
+    setInterval(() => { if (L().token) sync(); }, 30000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && L().token) sync(); });
+    window.addEventListener('online', () => { if (L().token) sync(); });
+    if (L().token) sync();
+  }
+
+  /* ---- connecting ---- */
+  async function probe(url) {
+    const base = normalizeUrl(url), h = await api('GET', '/api/health', null, { base, noAuth: true });
+    if (!h.ok || h.app !== 'ledgerflow-sync') throw new Error('That address is not a LedgerFlow sync server.');
+    return { base, needsSetup: h.needsSetup, seq: h.seq, serverId: h.serverId };
+  }
+  const hasLocalData = () => BUSINESS.some((c) => S.state[c].length);
+  async function connect(url, code, name) {
+    const p = await probe(url);
+    if (!String(code || '').trim()) throw new Error(p.needsSetup ? 'Enter the setup code shown when the server started.' : 'Enter the pairing code from the admin.');
+    const r = await api('POST', p.needsSetup ? '/api/setup' : '/api/pair', p.needsSetup ? { setupCode: code, name } : { code, name }, { base: p.base, noAuth: true });
+    const l = L(), sameServer = l.serverId && l.serverId === p.serverId;
+    let adopted = false;
+    if (!sameServer) {
+      l.cursor = 0; l.rev = {}; l.sig = {}; l.rejected = [];
+      if (p.seq > 0) {   /* the server already holds the company data: this phone takes it over */
+        BUSINESS.forEach((c) => { S.state[c] = []; }); S.state.team = []; adopted = true;
+      }
+    }
+    Object.assign(l, { serverUrl: p.base, serverId: p.serverId, token: r.token, deviceId: r.deviceId, deviceName: name, role: r.role, kind: r.kind, lastError: '' });
+    S.saveQuiet();
+    await sync();
+    return { adopted, role: r.role, firstDevice: p.needsSetup };
+  }
+  function disconnect() { Object.assign(L(), { token: '', deviceId: '', role: '', lastError: '' }); adminCache = null; S.saveQuiet(); emit({ disconnected: true }); }
+
+  /* ---- admin tools (admin devices only) ---- */
+  async function loadAdmin(force) {
+    if (!L().token || L().role !== 'admin') return null;
+    if (!force && adminCache && Date.now() - adminAt < 4000) return adminCache;
+    try {
+      const [d, c] = await Promise.all([api('GET', '/api/devices'), api('GET', '/api/conflicts')]);
+      adminCache = { devices: d.devices, conflicts: c.conflicts };
+    } catch (e) { adminCache = { devices: [], conflicts: [], error: e.message }; }
+    adminAt = Date.now();
+    return adminCache;
+  }
+
+  window.Live = {
+    start, touch, sync, probe, connect, disconnect, loadAdmin, hasLocalData, pendingCount,
+    onChange: (f) => listeners.push(f),
+    cached: () => adminCache,
+    codes: (kind) => api('POST', '/api/codes', { kind }),
+    revoke: async (id) => { await api('DELETE', '/api/devices/' + id); adminCache = null; },
+    resolve: async (id, keep) => { await api('POST', '/api/conflicts/' + id, { keep }); adminCache = null; await sync(); },
+    clearRejected: () => { L().rejected = []; S.saveQuiet(); },
+    isRunning: () => running
+  };
+})();

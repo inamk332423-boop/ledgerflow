@@ -33,6 +33,13 @@
     return a && a !== 'creator' && state.team.some((t) => t.id === a) ? a : state.me;
   }
 
+  const LIVE_DEFAULTS = () => ({ serverUrl: '', token: '', serverId: '', deviceId: '', deviceName: '', role: '', kind: '', cursor: 0, rev: {}, sig: {}, lastSync: '', lastError: '', rejected: [] });
+  function nextReceiptNo() {
+    let max = state.payments.length;
+    state.payments.forEach((p) => { const m = String(p.no || '').match(/(\d+)$/); if (m) max = Math.max(max, Number(m[1])); });
+    return 'RCPT-' + String(max + 1).padStart(5, '0');
+  }
+
   function defaults() {
     return {
       settings: { company: 'My Company', currency: 'SAR', invoicePrefix: 'INV-', billPrefix: 'BILL-', nextInv: 1, nextBill: 1 },
@@ -41,7 +48,7 @@
       contacts: [], receivables: [], payables: [], payments: [], expenses: [],
       categories: ['Travel', 'Food', 'Office', 'Utilities', 'Fuel', 'Other'],
       profiles: [], batches: [], activity: [],
-      live: { serverUrl: '', devices: [] }
+      live: LIVE_DEFAULTS(), seenFollow: {}
     };
   }
 
@@ -56,17 +63,19 @@
       if (t.role !== 'admin' && !t.perm) t.perm = permObj(PRESETS.sales.perm);
     });
     if (!state.team.some((t) => t.id === state.me)) state.me = state.team[0].id;
+    state.live = Object.assign(LIVE_DEFAULTS(), state.live);
   }
   migrate();
   let session = null;
   const fails = {};
 
-  function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+  function saveQuiet() { localStorage.setItem(KEY, JSON.stringify(state)); }
+  function save() { saveQuiet(); if (window.Live && window.Live.touch) window.Live.touch(); }
   function log(text) { state.activity.unshift({ id: uid(), at: new Date().toISOString(), by: state.me, text }); state.activity = state.activity.slice(0, 200); }
 
   const S = {
     get state() { return state; },
-    uid, today, round2, save,
+    uid, today, round2, save, saveQuiet,
     isAdmin: () => { const u = S.user(); return !!u && !u.blocked && u.role === 'admin'; },
     user: () => state.team.find((t) => t.id === state.me) || state.team[0],
     can(p) { const u = S.user(); return !!u && !u.blocked && (u.role === 'admin' || !!(u.perm && u.perm[p])); },
@@ -183,7 +192,7 @@
       if (!(amount > 0)) throw new Error('Amount must be greater than zero.');
       const pend = S.pendingOf(kind, rec);
       if (amount > pend) throw new Error('Amount is more than the pending balance (' + S.moneyText(pend) + ').');
-      const p = { id: uid(), kind, recordId, contactId: rec.contactId, amount, date: d.date || today(), method: d.method || 'Cash', note: d.note || '', no: 'RCPT-' + String(state.payments.length + 1).padStart(5, '0'), by: state.me };
+      const p = { id: uid(), kind, recordId, contactId: rec.contactId, amount, date: d.date || today(), method: d.method || 'Cash', note: d.note || '', no: nextReceiptNo(), by: state.me };
       if (p.method === 'Bank') {
         p.ref = (d.ref || '').trim();
         if (d.slip) {
@@ -308,7 +317,7 @@
       if (S.pendingOf('receivables', r) <= 0) throw new Error('This receivable is already paid.');
       const prev = r.follow && r.follow.status === 'open' ? r.follow : null;
       const at = new Date().toISOString();
-      r.follow = { to: memberId, by: state.me, at, due: due || '', note: (note || '').trim(), status: 'open', updates: prev ? prev.updates : [] };
+      r.follow = { to: memberId, by: state.me, at, due: due || today(), note: (note || '').trim(), status: 'open', updates: prev ? prev.updates : [] };
       r.follow.updates.push({ at, by: state.me, text: (prev ? 'Reassigned to ' : 'Assigned to ') + m.name + (r.follow.note ? ': ' + r.follow.note : '') });
       log('Follow-up on ' + r.doc + ' assigned to ' + m.name); save();
       return r;
@@ -334,6 +343,19 @@
       const r = state.receivables.find((x) => x.id === id); if (!r) return;
       delete r.follow; log('Follow-up removed from ' + r.doc); save();
     },
+    /* follow-ups assigned to me that I have not looked at yet (drives the "new follow-up" notice) */
+    newFollowUps() {
+      const seen = (state.seenFollow && state.seenFollow[state.me]) || [];
+      return state.receivables.filter((r) => r.follow && r.follow.status === 'open' && r.follow.to === state.me && S.pendingOf('receivables', r) > 0 && !seen.includes(r.id + ':' + r.follow.at));
+    },
+    markFollowSeen() {
+      state.seenFollow = state.seenFollow || {};
+      const mine = state.seenFollow[state.me] = state.seenFollow[state.me] || [];
+      const fresh = S.newFollowUps();
+      if (!fresh.length) return;
+      fresh.forEach((r) => mine.push(r.id + ':' + r.follow.at));
+      save();
+    },
     followUps() {
       return state.receivables.filter((r) => r.follow && r.follow.status === 'open' && S.pendingOf('receivables', r) > 0 && (S.isAdmin() || r.follow.to === state.me));
     },
@@ -349,7 +371,7 @@
     },
 
     /* ---- backup ---- */
-    exportAll: () => JSON.stringify(state, null, 2),
+    exportAll: () => JSON.stringify(Object.assign({}, state, { live: undefined }), null, 2),
     importAll(json) {
       const data = JSON.parse(json);
       if (!data || !data.settings || !Array.isArray(data.contacts)) throw new Error('Not a LedgerFlow backup file.');

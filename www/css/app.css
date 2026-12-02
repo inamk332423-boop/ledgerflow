@@ -112,3 +112,5 @@ button.tile{font:inherit;cursor:pointer;color:var(--ink)}
 .nm2{flex:1;min-width:0}
 .nm2 small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cardhead b{white-space:nowrap}
+.bigcode{font-size:34px;letter-spacing:6px;text-align:center;font-weight:600;color:var(--em);padding:14px 0;background:var(--bg);border-radius:12px;margin:8px 0}
+code{background:var(--bg);padding:2px 6px;border-radius:6px;word-break:break-all;font-size:12px}

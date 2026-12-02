@@ -1,0 +1,13 @@
+{
+  "server": "https://your-server.example.com",
+  "token": "filled in by: node connector.js pair --server ... --code ...",
+  "intervalSec": 30,
+  "testMode": true,
+  "owners": { "contacts": "both", "receivables": "both", "payables": "both", "payments": "both" },
+  "adapter": {
+    "type": "csv",
+    "exportDir": "C:/Accounting/export",
+    "importDir": "C:/Accounting/import",
+    "columns": {}
+  }
+}
