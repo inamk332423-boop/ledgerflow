@@ -1,0 +1,19 @@
+{
+  "name": "ledgerflow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mobile-first receivables, payables and expense manager",
+  "scripts": {
+    "serve": "node tools/serve.js 5173",
+    "icons": "node tools/make-icons.js",
+    "sync": "cap sync android",
+    "apk": "cap sync android && cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/core": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.0.0"
+  }
+}

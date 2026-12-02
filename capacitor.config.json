@@ -1,0 +1,6 @@
+{
+  "appId": "com.ledgerflow.app",
+  "appName": "LedgerFlow",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}

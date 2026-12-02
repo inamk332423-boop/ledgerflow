@@ -52,3 +52,16 @@ Rules that keep the bridge safe: a stable external key on both sides, payments p
 3. For Live Sync: More -> Live Sync -> Connect a computer, generate the one-time pairing token, install the connector on the office PC, fill in the database details, run once in test mode, then enable autostart.
 
 Take a full database backup before the first live sync run.
+
+## Build the Android APK
+
+Requirements: Node, JDK 21, Android SDK (platform 37, build-tools 37). Set `JAVA_HOME` and `ANDROID_HOME`, and put `sdk.dir=<path>` in `android/local.properties`.
+
+```
+npm install
+npm run icons        # regenerate app icons
+npx cap sync android # copy www/ into the Android project
+cd android && gradlew.bat assembleDebug
+```
+
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Preview in a browser with `npm run serve`. The standalone app stores data on the device (backup/restore is under More → Settings); the Live Sync server is not included.
