@@ -512,7 +512,7 @@
   function onSlip(file) {
     const info = $('#slip-info');
     const set = (data) => { slip = { data, name: file.name }; info.textContent = 'Attached: ' + file.name + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
-    if (/^image\//.test(file.type)) return compressImage(file, set);
+    if (/^image\//.test(file.type)) return compressImage(file, (data) => { set(data); readSlip(file); });
     if (file.type === 'application/pdf') {
       if (file.size > 500 * 1024) { $('#slip-file').value = ''; return toast('PDF is over 500 KB. Attach a photo of the slip instead.', true); }
       const rd = new FileReader(); rd.onload = () => set(String(rd.result)); rd.readAsDataURL(file); return;
@@ -520,8 +520,94 @@
     $('#slip-file').value = ''; toast('Attach a photo or a PDF.', true);
   }
 
+  /* ---------- read the reference number from a slip photo (OCR runs on the device, offline) ---------- */
+  let ocrWorker = null, ocrBusy = false, ocrProgress = () => {};
+  function loadScript(src) {
+    return new Promise((ok, fail) => {
+      if (window.Tesseract) return ok();
+      const s = document.createElement('script'); s.src = src; s.onload = ok;
+      s.onerror = () => fail(new Error('The reading engine is missing.')); document.head.appendChild(s);
+    });
+  }
+  async function getOcr() {
+    await loadScript('vendor/tesseract/tesseract.min.js');
+    if (!ocrWorker) {
+      const abs = (p) => new URL(p, location.href).href;
+      ocrWorker = await window.Tesseract.createWorker('eng', 1, {
+        workerPath: abs('vendor/tesseract/worker.min.js'),
+        corePath: abs('vendor/tesseract/tesseract-core-lstm.wasm.js'),
+        langPath: abs('vendor/tesseract/lang'),
+        logger: (m) => { if (m.status === 'recognizing text') ocrProgress(Math.round(m.progress * 100)); }
+      });
+    }
+    return ocrWorker;
+  }
+  function scaledCanvas(file) {
+    return new Promise((ok, fail) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const sc = Math.min(1, 1800 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url); ok(c);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('Could not open the image.')); };
+      img.src = url;
+    });
+  }
+  /* Finds the transfer reference in the recognised text. `sure` is false when it is only a best guess. */
+  function findReference(text) {
+    const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const digitsIn = (t) => (t.match(/\d/g) || []).length;
+    const clean = (t) => {
+      t = t.replace(/[^A-Za-z0-9\-\/]/g, '');
+      if (t.length && digitsIn(t) / t.length > 0.7) t = t.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1');
+      return t;
+    };
+    const good = (t) => t.length >= 6 && t.length <= 32 && digitsIn(t) >= 4;
+    const filler = /^(no|no\.|number|id|ref|ref\.|#|:|-|reference|transaction|trx|txn)$/i;
+    const kw = /(reference|ref\b|transaction|trx|txn|trace|utr|rrn|receipt|مرجع|عملية)/i;
+    const pick = (s) => { for (const raw of s.split(/\s+/)) { if (!raw || filler.test(raw.replace(/[:#]/g, ''))) continue; const t = clean(raw); if (good(t)) return t; } return null; };
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(kw); if (!m) continue;
+      const v = pick(lines[i].slice(m.index + m[0].length)) || (lines[i + 1] ? pick(lines[i + 1]) : null);
+      if (v) return { value: v, sure: true };
+    }
+    const runs = [];
+    String(text || '').replace(/(^|[^A-Za-z0-9])(\d{10,16})(?![A-Za-z0-9])/g, (all, pre, run) => { runs.push(run); return all; });
+    runs.sort((a, b) => b.length - a.length);
+    return runs.length ? { value: runs[0], sure: false } : null;
+  }
+  async function readSlip(file) {
+    const info = () => $('#slip-info'), ref = () => document.querySelector('[name="ref"]');
+    const say = (t, html) => { const i = info(); if (i) { if (html) i.innerHTML = t; else i.textContent = t; } };
+    if (!info() || !ref() || ocrBusy) return;
+    ocrBusy = true;
+    const keep = info().textContent;
+    try {
+      say('Reading the slip…'); ocrProgress = (p) => say('Reading the slip… ' + p + '%');
+      const worker = await getOcr();
+      const canvas = await scaledCanvas(file);
+      const { data } = await worker.recognize(canvas);
+      if (!ref()) return;
+      const found = findReference(data.text);
+      if (!found) return say(keep + ' No reference number found on the slip. Please type it in.');
+      const input = ref();
+      if (!input.value.trim()) {
+        input.value = found.value;
+        say((found.sure ? 'Reference read from the slip: ' : 'Best guess from the slip: ') + found.value + '. Please check it is correct.');
+      } else if (input.value.trim() !== found.value) {
+        say('The slip seems to say <b>' + esc(found.value) + '</b>. <button type="button" class="linkbtn" data-act="use-ref" data-val="' + esc(found.value) + '">Use it</button>', true);
+      } else say('The slip matches the reference you typed.');
+    } catch (e) {
+      ocrWorker = null;
+      say(keep + ' Could not read the slip automatically. Please type the reference.');
+    } finally { ocrBusy = false; }
+  }
+
   const actions = {
     close: closeModal,
+    'use-ref': (el) => { const i = document.querySelector('[name="ref"]'); if (i) { i.value = el.dataset.val; $('#slip-info').textContent = 'Reference set to ' + el.dataset.val + '.'; } },
     signout: () => { S.signOut(); showLock(); },
     'toggle-paid': () => { views._paid = !views._paid; render(true); },
     'team-access': (el) => accessDialog(el.dataset.id),
