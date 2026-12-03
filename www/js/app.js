@@ -266,7 +266,7 @@
       '<div class="row"><small>Last sync</small><span>' + when + '</span></div>' +
       '<div class="row"><small>Waiting to send</small><span>' + Live.pendingCount() + '</span></div>' +
       (l.lastError ? '<p class="neg">' + esc(l.lastError) + '</p>' : '') +
-      '<div class="btnrow"><button class="btn" data-act="live-sync-now">Sync now</button><button class="btn ghost" data-act="live-disconnect">Disconnect</button></div></div>';
+      '<div class="btnrow"><button class="btn" data-act="live-sync-now">Sync now</button>' + (S.isAccount() ? '' : '<button class="btn ghost" data-act="live-disconnect">Disconnect</button>') + '</div></div>';
   }
   function conflictRow(x) {
     const keys = Array.from(new Set(Object.keys(x.mine).concat(Object.keys(x.theirs)))).filter((k) => k !== 'slip' && k !== 'invoice' && JSON.stringify(x.mine[k]) !== JSON.stringify(x.theirs[k]));
@@ -276,8 +276,8 @@
   }
   function liveAdminCards() {
     const c = Live.cached(), me = st().live.deviceId;
-    let h = '<div class="card"><h3>Add a device</h3><p class="muted">Make a one-time code (valid for 15 minutes), then enter it on the other device.</p><div class="btnrow">' +
-      '<button class="btn ghost" data-act="live-code" data-kind="phone">Staff phone</button><button class="btn ghost" data-act="live-code" data-kind="admin-phone">Another admin phone</button><button class="btn ghost" data-act="live-code" data-kind="connector">Office computer</button></div></div>';
+    let h = '<div class="card"><h3>Add a device</h3><p class="muted">' + (S.isAccount() ? 'Phones need no code: add the person in Team &amp; access and they log in. A code is only for the office computer.' : 'Make a one-time code (valid for 15 minutes), then enter it on the other device.') + '</p><div class="btnrow">' +
+      (S.isAccount() ? '' : '<button class="btn ghost" data-act="live-code" data-kind="phone">Staff phone</button><button class="btn ghost" data-act="live-code" data-kind="admin-phone">Another admin phone</button>') + '<button class="btn ghost" data-act="live-code" data-kind="connector">Office computer</button></div></div>';
     if (!c) return h + '<div class="card"><p class="muted">Loading devices…</p></div>';
     h += '<div class="card"><h3>Devices</h3>' + (c.error ? '<p class="neg">' + esc(c.error) + '</p>' : '') +
       c.devices.filter((d) => !d.revoked).map((d) => '<div class="row"><div><b>' + esc(d.name) + (d.id === me ? ' (this device)' : '') + '</b><small>' + kindLabel(d) + (d.lastSeen ? ' · seen ' + esc(new Date(d.lastSeen).toLocaleString()) : '') + '</small></div>' + (d.id === me ? '' : '<button class="btn sm ghost" data-act="live-revoke" data-id="' + d.id + '">Remove</button>') + '</div>').join('') + '</div>';
@@ -332,13 +332,14 @@
         <a class="btn" href="#assign">Assign existing records</a>
       </div>
       ${myAccountCard()}
-      <div class="card"><h3>Backup &amp; restore</h3>
+      ${S.isAccount() ? '<div class="card"><h3>Backup</h3><p class="muted">Your company records are kept on the server.</p><button class="btn" data-act="backup">Download a copy</button></div>' : `<div class="card"><h3>Backup &amp; restore</h3>
         <p class="muted">All data lives on this device. Take a backup regularly.</p>
         <div class="btnrow"><button class="btn" data-act="backup">Download backup</button><label class="btn ghost filebtn">Restore<input type="file" id="restore-file" accept=".json,application/json" hidden></label></div>
       </div>
+`}
       <div class="card"><h3>Activity</h3>${st().activity.slice(0, 15).map((a) => `<div class="row"><small>${new Date(a.at).toLocaleString()} — ${esc(a.text)}</small></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
-      <div class="card"><h3>Try the app</h3><p class="muted">Fill the app with example contacts, invoices, bills, payments and expenses. This replaces everything on this device. Afterwards sign in as Admin with PIN 1234 (Ahmed 1111, Fatima 2222).</p><button class="btn ghost" data-act="sample">Load sample data</button></div>
-      <div class="card"><button class="btn danger" data-act="reset">Erase all data on this device</button></div>`;
+      ${S.isAccount() ? '' : `<div class="card"><h3>Try the app</h3><p class="muted">Fill the app with example contacts, invoices, bills, payments and expenses. This replaces everything on this device. Afterwards sign in as Admin with PIN 1234 (Ahmed 1111, Fatima 2222).</p><button class="btn ghost" data-act="sample">Load sample data</button></div>
+      <div class="card"><button class="btn danger" data-act="reset">Erase all data on this device</button></div>`}`;
   }
   views.settings = () => (S.isAdmin() ? adminSettings() : myAccountCard());
 
@@ -349,7 +350,8 @@
       ['team', '🛡️', 'Team & access', S.isAdmin()], ['settings', '⚙️', S.isAdmin() ? 'Settings' : 'My account', true], ['followups', '📞', 'Follow-ups', true]
     ].filter((x) => x[3]);
     return '<div class="menu">' + items.map((x) => '<a class="card tile" href="#' + x[0] + '"><span>' + x[1] + '</span>' + x[2] + '</a>').join('') +
-      '<button class="card tile" data-act="signout"><span>🔒</span>Sign out</button></div>' + (window.PWA ? PWA.card() : '');
+      (S.isAccount() ? '' : '<button class="card tile" data-act="acc-open"><span>🏢</span>Company account</button>') +
+      '<button class="card tile" data-act="signout"><span>🔒</span>' + (S.isAccount() ? 'Lock' : 'Sign out') + '</button></div>' + (window.PWA ? PWA.card() : '');
   };
 
   /* ---------- modals / forms ---------- */
@@ -426,15 +428,18 @@
       <div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>`);
   }
 
+  function openWhatsApp(num, msg) {
+    const url = 'https://wa.me/' + num + '?text=' + encodeURIComponent(msg);
+    const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    if (native) { window.location.href = url; return; } /* the Android app hands the link to WhatsApp; a new window would be ignored */
+    const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+  }
   function whatsapp(contactId, pending, doc) {
     const c = S.contact(contactId); if (!c || !c.phone) return toast('Add a phone number to this contact first.', true);
     const msg = `Hello ${c.name}, this is a friendly reminder from ${st().settings.company}: ${S.moneyText(pending)} is pending${doc ? ' on ' + doc : ''}. Thank you.`;
     const num = Scan.waNumber(c.phone, st().settings.countryCode);
     if (!num) return toast('The phone number for ' + c.name + ' (' + c.phone + ') does not look right. Edit the contact and write it like 0501234567 or +966501234567.', true);
-    const url = 'https://wa.me/' + num + '?text=' + encodeURIComponent(msg);
-    const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-    if (native) { window.location.href = url; return; } /* the Android app hands the link to WhatsApp; a new window would be ignored */
-    const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+    openWhatsApp(num, msg);
   }
 
   function expenseForm() {
@@ -456,6 +461,7 @@
   }
 
   /* ---------- sign-in, permissions and the team console ---------- */
+  const account = window.AccountUI({ $, esc, modal, closeModal, toast, render: (k) => render(k), opts, fd, showLock: (m) => showLock(m), hideLock: () => hideLock(), afterSignIn: () => afterSignIn(), openWhatsApp });
   let lockPick = '', lockPin = '', setupFirst = null, hiddenAt = 0;
   const ROUTE_PERM = { receivables: 'view_receivables', payables: 'view_payables', expenses: 'view_expenses', contacts: 'view_contacts', reports: 'view_reports' };
   const ADMIN_ONLY = ['sync', 'live', 'team', 'assign'];
@@ -469,15 +475,21 @@
   }
   function hideLock() { $('#lock').hidden = true; document.body.classList.remove('locked'); }
   function drawLock(msg) {
+    const other = account.screen(msg);
+    if (other) { $('#lock').innerHTML = other; return; }
+    const mine = S.isAccount();
+    if (mine) lockPick = st().me;
     const setup = !S.hasAdminPin(), users = st().team;
     if (!users.some((u) => u.id === lockPick)) lockPick = (users.find((u) => u.id === st().me) || users[0]).id;
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'];
     $('#lock').innerHTML = '<div class="lockbox"><h2>LedgerFlow</h2><p class="muted center">' + esc(st().settings.company) + '</p>' +
       (setup ? '<p class="center">' + (setupFirst === null ? 'Welcome. Create a PIN for the admin account (4 to 6 digits).' : 'Enter the same PIN again to confirm.') + '</p>'
+        : mine ? '<p class="center"><b>' + esc(S.user().name) + '</b><br><span class="muted">Enter your PIN</span></p>'
         : '<label>Who is signing in?</label><select id="lock-user">' + opts(users.map((u) => ({ v: u.id, t: u.name + (u.blocked ? ' (blocked)' : '') })), lockPick) + '</select>') +
       '<div class="dots">' + '●'.repeat(lockPin.length) + '<span class="dim">' + '○'.repeat(Math.max(0, (setup ? 4 : (S.pinLenOf(lockPick) || 4)) - lockPin.length)) + '</span></div>' +
       '<div class="err">' + esc(msg || '') + '</div>' +
-      '<div class="pad">' + keys.map((k) => '<button type="button" data-key="' + k + '">' + k + '</button>').join('') + '</div></div>';
+      '<div class="pad">' + keys.map((k) => '<button type="button" data-key="' + k + '">' + k + '</button>').join('') + '</div>' +
+      '<div class="center">' + (mine ? '<button type="button" class="linkbtn" data-act="acc-relogin">Forgot PIN or switch account</button>' : '<button type="button" class="linkbtn" data-act="acc-open">Log in or create a company account</button>') + '</div></div>';
   }
   function pressKey(k) {
     if (k === '⌫') lockPin = lockPin.slice(0, -1);
@@ -507,6 +519,7 @@
   }
 
   function permCount(m) { return Object.keys(m.perm || {}).filter((k) => m.perm[k]).length; }
+  const FREE_PIN = '<button type="button" class="linkbtn" data-act="free-pin">Suggest a free PIN</button>';
   const PIN_INPUT = (name, label) => '<label>' + label + '</label><input name="' + name + '" type="password" inputmode="numeric" maxlength="6" autocomplete="off">';
 
   function homeLite() {
@@ -516,6 +529,7 @@
   }
 
   function myAccountCard() {
+    if (S.isAccount()) return account.accountCard();
     const u = S.user();
     const list = [].concat.apply([], S.PERMS.map((g) => g[1].filter((p) => S.can(p[0])).map((p) => p[1])));
     return '<div class="card"><h3>My account</h3><p><b>' + esc(u.name) + '</b> · ' + (u.role === 'admin' ? 'Admin' : 'Staff') + '</p>' +
@@ -525,6 +539,7 @@
   }
 
   views.team = () => {
+    if (S.isAccount()) return account.teamView();
     const team = st().team;
     return '<div class="card"><h3>People</h3><p class="muted">Admins can open every screen. Staff get only what you switch on under Access. A blocked person cannot sign in.</p>' +
       team.map((m) => {
@@ -536,7 +551,7 @@
           (self ? '' : '<button class="btn sm ghost" data-act="team-block" data-id="' + m.id + '">' + (m.blocked ? 'Unblock' : 'Block') + '</button>') + '</div></div>';
       }).join('') + '</div>' +
       '<div class="card"><h3>Add a team member</h3><form data-submit="member"><label>Name</label><input name="name" placeholder="e.g. Ahmed Hassan">' +
-      '<div class="two"><div>' + PIN_INPUT('pin', 'PIN (4 to 6 digits)') + '</div><div><label>Role</label><select name="role"><option value="member">Staff</option><option value="admin">Admin</option></select></div></div>' +
+      '<div class="two"><div>' + PIN_INPUT('pin', 'PIN (4 to 6 digits, different for each person)') + FREE_PIN + '</div><div><label>Role</label><select name="role"><option value="member">Staff</option><option value="admin">Admin</option></select></div></div>' +
       '<label>Start with</label><select name="preset">' + opts(Object.keys(S.PRESETS).map((k) => ({ v: k, t: S.PRESETS[k].label })), 'field') + '</select>' +
       '<p class="muted">You can fine-tune every permission afterwards under Access.</p><button class="btn">Add member</button></form></div>';
   };
@@ -563,7 +578,7 @@
   }
   function pinDialog(id) {
     const m = st().team.find((x) => x.id === id); if (!m) return;
-    modal('<h3>' + (m.pinHash ? 'Reset' : 'Set') + ' PIN · ' + esc(m.name) + '</h3><form data-submit="setpin" data-id="' + id + '">' + PIN_INPUT('pin', 'New PIN (4 to 6 digits)') +
+    modal('<h3>' + (m.pinHash ? 'Reset' : 'Set') + ' PIN · ' + esc(m.name) + '</h3><form data-submit="setpin" data-id="' + id + '">' + PIN_INPUT('pin', 'New PIN (4 to 6 digits, different for each person)') + FREE_PIN +
       '<div class="btnrow"><button class="btn">Save PIN</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>');
   }
 
@@ -865,6 +880,7 @@
 
   const actions = {
     close: closeModal,
+    'free-pin': (el) => { const f = el.closest('form'), i = f && f.querySelector('[name="pin"]'); if (!i) return; const p = S.freePin(Math.max(4, i.value.length || 4)); i.type = 'text'; i.value = p; toast('Free PIN: ' + p + '. Tell the person, then tap Save.'); },
     'fu-seen': () => { S.markFollowSeen(); render(true); },
     'fu-open-new': () => { S.markFollowSeen(); if (location.hash === '#followups') render(true); else location.hash = '#followups'; },
     'fu-done': (el) => { S.completeFollowUp(el.dataset.id); render(true); recordDetail('receivables', el.dataset.id); toast('Follow-up marked done.'); },
@@ -883,7 +899,7 @@
     'save-slip': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); const b = p && dataUrlBlob(p.slip); if (b) saveFile(p.slipName || 'slip.pdf', b); },
     'receipt-pdf': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); if (p) saveFile('receipt-' + p.no + '.pdf', receiptPdf(p)); },
     'use-ref': (el) => { const i = document.querySelector('[name="ref"]'); if (i) { i.value = el.dataset.val; $('#slip-info').textContent = 'Reference set to ' + el.dataset.val + '.'; } },
-    signout: () => { S.signOut(); showLock(); },
+    signout: () => { account.reset(); S.signOut(); showLock(); },
     'toggle-paid': () => { views._paid = !views._paid; render(true); },
     'team-access': (el) => accessDialog(el.dataset.id),
     'team-pin': (el) => pinDialog(el.dataset.id),
@@ -1000,7 +1016,7 @@
   };
 
   document.addEventListener('keydown', (e) => {
-    if (!lockOpen()) return;
+    if (!lockOpen() || !$('#lock .pad')) return;
     if (/^\d$/.test(e.key)) pressKey(e.key); else if (e.key === 'Backspace') pressKey('⌫'); else if (e.key === 'Enter') pressKey('OK');
   });
   document.addEventListener('visibilitychange', () => {
@@ -1080,12 +1096,14 @@
   }
   Live.onChange((info) => {
     if (info.syncing) return;
+    if (info.expired) return account.expired();
     if (!S.signedIn()) { if (lockOpen()) { if (info.pulled) drawLock(); } else showLock(); return; }
     if (!(info.pulled || info.pushed || info.error || info.disconnected)) return;
     const a = document.activeElement;
     if (!(a && $('#view').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) render(true);
     if (info.newFollow) toast('New follow-up assigned to you.');
   });
+  account.install(actions, submits);
   if (S.signedIn()) render(); else showLock();
   Live.start();
 

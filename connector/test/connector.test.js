@@ -23,7 +23,7 @@ const connector = (cfg, extra) => {
 const docs = async (token) => { const all = []; let since = 0; for (;;) { const r = await call('GET', '/api/state?since=' + since + '&limit=200', token); all.push(...r.body.changes); since = r.body.seq; if (!r.body.more) break; } const m = {}; all.forEach((c) => { m[c.coll + '/' + c.id] = c; }); return m; };
 
 (async () => {
-  const srv = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], { env: Object.assign({}, process.env, { PORT, DATA_DIR: path.join(tmp, 'srv'), SETUP_CODE: 'TEST-CODE', SERVE_APP: '0' }) });
+  const srv = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], { env: Object.assign({}, process.env, { PORT, DATA_DIR: path.join(tmp, 'srv'), SETUP_CODE: 'TEST-CODE', SERVE_APP: '0', LF_ENV_FILE: 'none' }) });
   for (let i = 0; i < 50; i++) { try { await fetch(base + '/api/health'); break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } }
   try {
     const admin = (await call('POST', '/api/setup', null, { setupCode: 'TEST-CODE', name: 'Owner' })).body.token;

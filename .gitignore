@@ -4,3 +4,8 @@ dist/
 server/data/
 connector/config.json
 connector/connector-state.json
+
+# secrets: never commit
+.env
+*.env
+server/.env

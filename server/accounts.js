@@ -1,0 +1,199 @@
+/*
+  Company accounts: anyone can create a company and becomes its admin; only an admin adds people.
+  People log in with mobile number + 6-digit PIN. Every company's data is kept apart by the "org" id,
+  which always comes from the signed-in device on the server, never from what a phone sends.
+  Mobile numbers and e-mail addresses are NOT verified by a code yet.
+*/
+'use strict';
+const crypto = require('node:crypto');
+
+const PERMS = ['view_dashboard', 'view_receivables', 'view_payables', 'view_expenses', 'view_contacts', 'view_reports', 'create_records', 'add_contacts', 'record_payments', 'approve_expenses', 'export', 'view_all'];
+const WINDOW = 15 * 60 * 1000, MAX_ATTEMPTS = 10, MAX_FAILS = 5, MAX_COMPANIES_PER_MOBILE = 5;
+
+const bad = (message, code = 400) => Object.assign(new Error(message), { code });
+const text = (v, label, max = 80) => { const s = String(v || '').trim(); if (!s) throw bad(label + ' is required.'); return s.slice(0, max); };
+
+/* 0501234567, 501234567, +966501234567 and 00966501234567 are all the same number */
+function mobileOf(v) {
+  const raw = String(v || '').trim();
+  let d = raw.replace(/\D/g, '');
+  if (!raw.startsWith('+')) {
+    if (d.startsWith('00')) d = d.slice(2);
+    else if (d.startsWith('0')) d = '966' + d.slice(1);
+    else if (d.length === 9 && d.startsWith('5')) d = '966' + d;
+  }
+  if (d.length < 8 || d.length > 15) throw bad('That mobile number does not look right. Write it like 0501234567 or +966501234567.');
+  return d;
+}
+function emailOf(v) {
+  const s = String(v || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) || s.length > 120) throw bad('Enter a valid e-mail address.');
+  return s;
+}
+function pinOf(v) {
+  const s = String(v || '');
+  if (!/^\d{6}$/.test(s)) throw bad('The PIN must be 6 digits.');
+  if (/^(\d)\1{5}$/.test(s) || s === '123456' || s === '654321') throw bad('That PIN is too easy to guess. Choose another.');
+  return s;
+}
+const pinKey = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
+const equal = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const permOf = (p) => { const o = {}; PERMS.forEach((k) => { if (p && p[k]) o[k] = 1; }); return o; };
+const publicUser = (u) => ({ id: u.id, name: u.name, mobile: u.mobile, email: u.email, role: u.role, perm: u.perm, blocked: u.blocked });
+const teamDoc = (u) => Object.assign(publicUser(u), { account: true });
+
+module.exports = function accounts({ store, send, readBody, limited, sha, rid }) {
+  async function startDevice(tx, u, company, name) {
+    const token = rid(24), id = rid(8), role = u.role === 'admin' ? 'admin' : 'device';
+    await tx.insertDevice({ org: u.org, userId: u.id, id, name: String(name || u.name).slice(0, 60), kind: 'app', role, tokenHash: sha(token) });
+    await tx.org(u.org).logEvent(id, u.name + ' logged in');
+    return { token, deviceId: id, role, kind: 'app', user: publicUser(u), company: { id: u.org, name: company } };
+  }
+
+  /* slow down PIN guessing: counted per mobile number, in the database, so restarting the server does not reset it */
+  const emptyCount = () => ({ at: [], fails: 0, until: 0 });
+  async function allowAttempt(key) {
+    const wait = await store.transaction(async (tx) => {
+      const t = Date.now(), s = (await tx.getThrottle(key)) || emptyCount();
+      s.at = s.at.filter((x) => t - x < WINDOW);
+      if (s.until > t) return s.until - t;
+      if (s.at.length >= MAX_ATTEMPTS) return WINDOW - (t - s.at[0]);
+      s.at.push(t); await tx.setThrottle(key, s); return 0;
+    });
+    if (wait) throw bad('Too many tries. Wait ' + Math.ceil(wait / 60000) + ' minutes.', 429);
+  }
+  async function noteResult(key, good) {
+    await store.transaction(async (tx) => {
+      const s = (await tx.getThrottle(key)) || emptyCount();
+      if (good) s.fails = 0; else if (++s.fails >= MAX_FAILS) { s.fails = 0; s.until = Date.now() + WINDOW; }
+      await tx.setThrottle(key, s);
+    });
+  }
+
+  async function signup(req, res) {
+    const b = await readBody(req);
+    const company = text(b.company, 'Company name'), name = text(b.name, 'Your name');
+    const mobile = mobileOf(b.mobile), email = emailOf(b.email), pin = pinOf(b.pin);
+    const org = { id: 'co_' + rid(8), name: company, pinSalt: rid(16) };
+    const u = { id: 'u_' + rid(8), org: org.id, name, mobile, email, role: 'admin', perm: {}, blocked: false, pinKey: pinKey(pin, org.pinSalt) };
+    const out = await store.transaction(async (tx) => {
+      if ((await tx.usersByMobile(mobile)).filter((x) => x.role === 'admin').length >= MAX_COMPANIES_PER_MOBILE) throw bad('This mobile number already manages several companies. Log in instead.', 403);
+      await tx.insertOrg(org); await tx.insertUser(u);
+      const co = tx.org(org.id);
+      await co.putDoc('team', u.id, teamDoc(u), 'server', false);
+      await co.putDoc('settings', 'main', { id: 'main', company, currency: 'SAR', invoicePrefix: 'INV-', billPrefix: 'BILL-', assignNew: 'creator' }, 'server', false);
+      return startDevice(tx, u, company, b.deviceName);
+    });
+    return send(res, 200, out);
+  }
+
+  async function login(req, res) {
+    const b = await readBody(req);
+    const mobile = mobileOf(b.mobile), pin = String(b.pin || ''), key = 'login:' + mobile;
+    await allowAttempt(key);
+    const found = [];
+    for (const u of await store.usersByMobile(mobile)) {
+      const o = await store.getOrg(u.org);
+      if (o && /^\d{6}$/.test(pin) && equal(pinKey(pin, o.pinSalt), u.pinKey)) found.push({ u, o });
+    }
+    await noteResult(key, found.length > 0);
+    if (!found.length) return send(res, 401, { error: 'Wrong mobile number or PIN.' });
+    let open = found.filter((f) => !f.u.blocked);
+    if (!open.length) return send(res, 403, { error: 'This account is blocked. Ask your admin.' });
+    if (b.orgId) open = open.filter((f) => f.o.id === b.orgId);
+    if (!open.length) return send(res, 401, { error: 'Wrong mobile number or PIN.' });
+    for (const f of open) { const d = await store.org(f.o.id).getDoc('settings', 'main'); f.company = (d && d.data.company) || f.o.name; } /* the admin may have renamed it */
+    if (open.length > 1) return send(res, 200, { choose: open.map((f) => ({ orgId: f.o.id, company: f.company })) });
+    return send(res, 200, await store.transaction((tx) => startDevice(tx, open[0].u, open[0].company, b.deviceName)));
+  }
+
+  /* each person in a company has their own PIN; only the admin is told who is using it */
+  async function checkPinFree(tx, orgId, key, exceptId, tellWho) {
+    const other = (await tx.org(orgId).listUsers()).find((x) => x.id !== exceptId && x.pinKey === key);
+    if (other) throw bad(tellWho ? 'That PIN is already used by ' + other.name + '. Every person needs a different PIN.' : 'Choose a different PIN.', 409);
+  }
+
+  async function addUser(req, res, dev) {
+    const b = await readBody(req);
+    const name = text(b.name, 'Name'), mobile = mobileOf(b.mobile), email = emailOf(b.email), pin = pinOf(b.pin);
+    const o = await store.getOrg(dev.org), key = pinKey(pin, o.pinSalt);
+    const role = b.role === 'admin' ? 'admin' : 'member';
+    const u = { id: 'u_' + rid(8), org: dev.org, name, mobile, email, role, perm: role === 'admin' ? {} : permOf(b.perm), blocked: false, pinKey: key };
+    await store.transaction(async (tx) => {
+      const co = tx.org(dev.org), same = (await co.listUsers()).find((x) => x.mobile === mobile);
+      if (same) throw bad('That mobile number is already in your team (' + same.name + ').', 409);
+      await checkPinFree(tx, dev.org, key, null, true);
+      await tx.insertUser(u);
+      await co.putDoc('team', u.id, teamDoc(u), dev.id, false);
+      await co.logEvent(dev.id, 'Added ' + name);
+    });
+    return send(res, 200, { user: publicUser(u) });
+  }
+
+  async function changeUser(req, res, dev, id) {
+    const b = await readBody(req);
+    const o = await store.getOrg(dev.org);
+    const key = b.pin !== undefined ? pinKey(pinOf(b.pin), o.pinSalt) : null;
+    const out = await store.transaction(async (tx) => {
+      const co = tx.org(dev.org), all = await co.listUsers(), u = all.find((x) => x.id === id);
+      if (!u) throw bad('Person not found.', 404); /* people of other companies are never found here */
+      const next = Object.assign({}, u);
+      if (b.name !== undefined) next.name = text(b.name, 'Name');
+      if (b.email !== undefined) next.email = emailOf(b.email);
+      if (b.role !== undefined) next.role = b.role === 'admin' ? 'admin' : 'member';
+      if (b.perm !== undefined) next.perm = permOf(b.perm);
+      if (next.role === 'admin') next.perm = {};
+      if (b.blocked !== undefined) next.blocked = !!b.blocked;
+      if (next.blocked && id === dev.userId) throw bad('You cannot block yourself.');
+      if (!all.some((x) => { const y = x.id === id ? next : x; return y.role === 'admin' && !y.blocked; })) throw bad('There must be at least one active admin.');
+      if (key) { await checkPinFree(tx, dev.org, key, id, true); next.pinKey = key; }
+      await tx.updateUser(next);
+      if (next.blocked || (key && id !== dev.userId)) await tx.revokeUserDevices(id, dev.id); /* their phones must log in again */
+      await co.putDoc('team', id, teamDoc(next), dev.id, false);
+      await co.logEvent(dev.id, 'Changed ' + next.name);
+      return next;
+    });
+    return send(res, 200, { user: publicUser(out) });
+  }
+
+  async function changeOwnPin(req, res, dev) {
+    const b = await readBody(req);
+    const o = await store.getOrg(dev.org), u = await store.getUser(dev.userId), key = 'pin:' + u.id;
+    await allowAttempt(key);
+    const right = equal(pinKey(String(b.current || ''), o.pinSalt), u.pinKey);
+    await noteResult(key, right);
+    if (!right) return send(res, 400, { error: 'Your current PIN is wrong.' });
+    const next = pinKey(pinOf(b.pin), o.pinSalt);
+    await store.transaction(async (tx) => {
+      await checkPinFree(tx, dev.org, next, u.id, u.role === 'admin');
+      await tx.updateUser(Object.assign({}, u, { pinKey: next }));
+      await tx.revokeUserDevices(u.id, dev.id);
+      await tx.org(dev.org).logEvent(dev.id, u.name + ' changed their PIN');
+    });
+    return send(res, 200, { ok: true });
+  }
+
+  return {
+    /* routes that need no sign-in */
+    async open(route, req, res, ip) {
+      if (route !== 'POST /api/signup' && route !== 'POST /api/login') return false;
+      if (limited('account:' + ip, Number(process.env.ACCOUNT_IP_LIMIT) || 30)) { /* a whole office may share one address; guessing is stopped per mobile number below */ send(res, 429, { error: 'Too many tries. Wait a minute.' }); return true; }
+      await (route === 'POST /api/signup' ? signup(req, res) : login(req, res));
+      return true;
+    },
+    /* routes for a signed-in device */
+    async signedIn(route, req, res, url, dev) {
+      const m = url.pathname.match(/^\/api\/users\/([\w-]+)$/);
+      if (route === 'POST /api/logout') { await store.org(dev.org).revokeDevice(dev.id); send(res, 200, { ok: true }); return true; }
+      if (url.pathname !== '/api/users' && !m && route !== 'POST /api/me/pin') return false;
+      if (!dev.org) { send(res, 403, { error: 'Log in with a company account to do that.' }); return true; }
+      if (route === 'POST /api/me/pin' && dev.userId) { await changeOwnPin(req, res, dev); return true; }
+      if (dev.role !== 'admin') { send(res, 403, { error: 'Only your admin can do that.' }); return true; }
+      if (route === 'GET /api/users') send(res, 200, { users: (await store.org(dev.org).listUsers()).map(publicUser) });
+      else if (route === 'POST /api/users') await addUser(req, res, dev);
+      else if (req.method === 'POST' && m) await changeUser(req, res, dev, m[1]);
+      else send(res, 404, { error: 'Unknown request.' });
+      return true;
+    }
+  };
+};

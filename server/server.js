@@ -13,11 +13,15 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
+/* settings can live in server/.env (KEY=value lines, never committed); real environment variables win over it */
+if (process.env.LF_ENV_FILE !== 'none') { try { process.loadEnvFile(path.join(__dirname, '.env')); } catch (e) { /* no .env file: fine */ } } /* the tests turn this off so they can never touch your real database */
+
 const PORT = Number(process.env.PORT) || 8787;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const WWW = process.env.WWW_DIR || path.join(__dirname, '..', 'www');
 const SERVE_APP = process.env.SERVE_APP !== '0' && fs.existsSync(WWW);
 const MAX_BODY = 12 * 1024 * 1024;
+const accounts = require('./accounts');
 const COLLS = ['contacts', 'receivables', 'payables', 'payments', 'expenses', 'team', 'settings', 'categories'];
 const ADMIN_ONLY_COLLS = new Set(['team', 'settings', 'categories']);
 
@@ -50,6 +54,7 @@ async function applyChange(tx, c, dev) {
   const { coll, id } = c;
   if (!COLLS.includes(coll) || typeof id !== 'string' || !id) return { coll, id, status: 'rejected', reason: 'Unknown record type.' };
   if (!c.data || typeof c.data !== 'object') return { coll, id, status: 'rejected', reason: 'Missing data.' };
+  if (coll === 'team' && dev.org) return { coll, id, status: 'rejected', reason: 'People are managed in Team & access.' };
   if (ADMIN_ONLY_COLLS.has(coll) && dev.role !== 'admin') return { coll, id, status: 'rejected', reason: 'Only an admin device can change team, settings and categories.' };
   const data = c.data;
   const ex = await tx.getDoc(coll, id);
@@ -109,22 +114,28 @@ function readBody(req) {
   });
 }
 const tries = new Map();
-function limited(ip) {
+function limited(ip, max = 10) {
   const t = Date.now(), list = (tries.get(ip) || []).filter((x) => t - x < 60000);
-  list.push(t); tries.set(ip, list); return list.length > 10;
+  list.push(t); tries.set(ip, list); return list.length > max;
 }
 async function auth(req) {
   const h = req.headers.authorization || '';
   const tok = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
-  return tok ? store.deviceByToken(sha(tok)) : null;
+  const dev = tok ? await store.deviceByToken(sha(tok)) : null;
+  if (!dev || !dev.userId) return dev;
+  const u = await store.getUser(dev.userId); /* a signed-in person: role and blocked state are read fresh every time */
+  if (!u || u.blocked || u.org !== dev.org) return null;
+  dev.role = u.role === 'admin' ? 'admin' : 'device';
+  return dev;
 }
+const account = accounts({ store, send, readBody, limited, sha, rid });
 
 /* ---------- API ---------- */
 async function api(req, res, url) {
   const route = req.method + ' ' + url.pathname;
   const ip = req.socket.remoteAddress || '';
 
-  if (route === 'GET /api/health') return send(res, 200, { ok: true, app: 'ledgerflow-sync', seq: await store.seqNow(), needsSetup: !(await store.adminExists()), serverId: await store.metaGet('server_id'), time: now() });
+  if (route === 'GET /api/health') return send(res, 200, { ok: true, app: 'ledgerflow-sync', seq: await store.seqNow(), needsSetup: !(await store.adminExists()), accounts: true, serverId: await store.metaGet('server_id'), time: now() });
 
   if (route === 'POST /api/setup') {
     if (limited(ip)) return send(res, 429, { error: 'Too many tries. Wait a minute.' });
@@ -134,7 +145,7 @@ async function api(req, res, url) {
     if (a.length !== e.length || !crypto.timingSafeEqual(a, e)) return send(res, 401, { error: 'Wrong setup code.' });
     const token = rid(24), id = rid(5);
     await store.insertDevice({ id, name: String(b.name || 'Admin phone').slice(0, 60), kind: 'app', role: 'admin', tokenHash: sha(token) });
-    await store.logEvent(id, 'Server set up by first admin device');
+    await store.org('').logEvent(id, 'Server set up by first admin device');
     return send(res, 200, { token, deviceId: id, role: 'admin', kind: 'app' });
   }
 
@@ -145,20 +156,24 @@ async function api(req, res, url) {
     const c = await store.takeCode(code);
     if (!c || c.expires < Date.now()) return send(res, 401, { error: 'That pairing code is wrong or has expired.' });
     const token = rid(24), id = rid(5);
-    await store.insertDevice({ id, name: String(b.name || c.kind).slice(0, 60), kind: c.kind, role: c.role, tokenHash: sha(token) });
-    await store.logEvent(id, 'Paired as ' + c.kind + ' (' + c.role + ')');
+    await store.insertDevice({ org: c.org, id, name: String(b.name || c.kind).slice(0, 60), kind: c.kind, role: c.role, tokenHash: sha(token) });
+    await store.org(c.org).logEvent(id, 'Paired as ' + c.kind + ' (' + c.role + ')');
     return send(res, 200, { token, deviceId: id, role: c.role, kind: c.kind });
   }
 
+  if (await account.open(route, req, res, ip)) return;
+
   const dev = await auth(req);
-  if (!dev) return send(res, 401, { error: 'Not signed in to the server. Pair this device again.' });
+  if (!dev) return send(res, 401, { error: 'Not signed in to the server. Log in or pair this device again.' });
+  const co = store.org(dev.org); /* this device can only ever reach its own company */
+  if (await account.signedIn(route, req, res, url, dev)) return;
   const isAdmin = dev.role === 'admin';
 
   if (route === 'GET /api/me') return send(res, 200, { device: dev, seq: await store.seqNow() });
 
   if (route === 'GET /api/state') {
     const since = Number(url.searchParams.get('since') || 0), limit = Math.min(500, Number(url.searchParams.get('limit') || 200));
-    const rows = await store.docsSince(since, limit + 1);
+    const rows = await co.docsSince(since, limit + 1);
     const more = rows.length > limit; const page = rows.slice(0, limit);
     const seq = page.length ? page[page.length - 1].seq : since;
     return send(res, 200, { seq: more ? seq : Math.max(seq, await store.seqNow()), more, changes: page.map((r) => ({ coll: r.coll, id: r.id, rev: r.rev, seq: r.seq, deleted: r.deleted, by: r.by, data: r.data })) });
@@ -169,8 +184,9 @@ async function api(req, res, url) {
     const changes = Array.isArray(b.changes) ? b.changes : [];
     const results = await store.transaction(async (tx) => {
       const out = []; /* built fresh each time: MongoDB may run this function again after a conflict */
-      for (const c of changes) out.push(await applyChange(tx, c, dev));
-      for (const r of out) if (r.status === 'rejected') await tx.logEvent(dev.id, 'Rejected ' + r.coll + ' ' + r.id + ': ' + r.reason);
+      const t = tx.org(dev.org);
+      for (const c of changes) out.push(await applyChange(t, c, dev));
+      for (const r of out) if (r.status === 'rejected') await t.logEvent(dev.id, 'Rejected ' + r.coll + ' ' + r.id + ': ' + r.reason);
       return out;
     });
     return send(res, 200, { results, seq: await store.seqNow() });
@@ -182,30 +198,32 @@ async function api(req, res, url) {
     const b = await readBody(req);
     const kinds = { phone: ['app', 'device'], 'admin-phone': ['app', 'admin'], connector: ['connector', 'connector'] };
     const k = kinds[b.kind]; if (!k) return send(res, 400, { error: 'Choose phone, admin-phone or connector.' });
+    if (dev.org && b.kind !== 'connector') return send(res, 400, { error: 'Add people in Team & access. They log in with their mobile number and PIN.' });
     const code = (rid(2) + '-' + rid(2)).toUpperCase(), expires = Date.now() + 15 * 60 * 1000;
-    await store.insertCode({ code, kind: k[0], role: k[1], expires, createdBy: dev.id });
+    await co.insertCode({ code, kind: k[0], role: k[1], expires, createdBy: dev.id });
     return send(res, 200, { code, kind: b.kind, expires: new Date(expires).toISOString() });
   }
-  if (route === 'GET /api/devices') return send(res, 200, { devices: await store.listDevices() });
+  if (route === 'GET /api/devices') return send(res, 200, { devices: await co.listDevices() });
   if (req.method === 'DELETE' && url.pathname.startsWith('/api/devices/')) {
     const id = url.pathname.split('/').pop();
     if (id === dev.id) return send(res, 400, { error: 'You cannot revoke the device you are using.' });
-    await store.revokeDevice(id); await store.logEvent(dev.id, 'Revoked device ' + id);
+    await co.revokeDevice(id); await co.logEvent(dev.id, 'Revoked device ' + id);
     return send(res, 200, { ok: true });
   }
-  if (route === 'GET /api/conflicts') return send(res, 200, { conflicts: await store.listConflicts() });
+  if (route === 'GET /api/conflicts') return send(res, 200, { conflicts: await co.listConflicts() });
   if (req.method === 'POST' && url.pathname.startsWith('/api/conflicts/')) {
     const id = url.pathname.split('/').pop(), b = await readBody(req);
-    const found = await store.getConflict(id);
+    const found = await co.getConflict(id);
     if (!found) return send(res, 404, { error: 'Conflict not found.' });
     await store.transaction(async (tx) => {
-      if (b.keep === 'mine') await tx.putDoc(found.coll, found.docId, found.mine, dev.id, false);
-      await tx.resolveConflict(id);
-      await tx.logEvent(dev.id, 'Resolved conflict ' + id + ' keeping ' + (b.keep === 'mine' ? 'the changed copy' : 'the server copy'));
+      const t = tx.org(dev.org);
+      if (b.keep === 'mine') await t.putDoc(found.coll, found.docId, found.mine, dev.id, false);
+      await t.resolveConflict(id);
+      await t.logEvent(dev.id, 'Resolved conflict ' + id + ' keeping ' + (b.keep === 'mine' ? 'the changed copy' : 'the server copy'));
     });
     return send(res, 200, { ok: true });
   }
-  if (route === 'GET /api/events') return send(res, 200, { events: await store.listEvents() });
+  if (route === 'GET /api/events') return send(res, 200, { events: await co.listEvents() });
 
   return send(res, 404, { error: 'Unknown request.' });
 }

@@ -27,13 +27,23 @@
     return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
   }
   const hashPin = (pin, salt) => cyrb53(salt + ':' + pin);
+  /* Every person in a company needs a different PIN (blocked people count too, they may be unblocked later).
+     Only the person's own admin sees whose PIN it is; a staff member changing their own PIN gets a plain message. */
+  function pinTaken(pin, exceptId) {
+    return state.team.find((t) => t.id !== exceptId && t.pinHash && hashPin(pin, t.salt) === t.pinHash) || null;
+  }
+  function pinUnique(pin, exceptId) {
+    const other = pinTaken(pin, exceptId); if (!other) return;
+    throw new Error(S.isAdmin() ? 'That PIN is already used by ' + other.name + '. Every person needs a different PIN.' : 'Choose a different PIN.');
+  }
   const activeAdmins = () => state.team.filter((t) => t.role === 'admin' && !t.blocked);
   function defaultAssignee() {
     const a = state.settings.assignNew;
     return a && a !== 'creator' && state.team.some((t) => t.id === a) ? a : state.me;
   }
 
-  const LIVE_DEFAULTS = () => ({ serverUrl: '', token: '', serverId: '', deviceId: '', deviceName: '', role: '', kind: '', cursor: 0, rev: {}, sig: {}, lastSync: '', lastError: '', rejected: [] });
+  const DEFAULT_SERVER = 'http://144.91.108.192:8787';
+  const LIVE_DEFAULTS = () => ({ serverUrl: DEFAULT_SERVER, token: '', serverId: '', deviceId: '', deviceName: '', role: '', kind: '', account: null, cursor: 0, rev: {}, sig: {}, lastSync: '', lastError: '', rejected: [] });
   function nextReceiptNo() {
     let max = state.payments.length;
     state.payments.forEach((p) => { const m = String(p.no || '').match(/(\d+)$/); if (m) max = Math.max(max, Number(m[1])); });
@@ -54,7 +64,7 @@
       contacts: [], receivables: [], payables: [], payments: [], expenses: [],
       categories: ['Travel', 'Food', 'Office', 'Utilities', 'Fuel', 'Other'],
       profiles: [], batches: [], activity: [],
-      live: LIVE_DEFAULTS(), seenFollow: {}
+      live: LIVE_DEFAULTS(), seenFollow: {}, localOnly: false
     };
   }
 
@@ -90,8 +100,9 @@
     /* ---- sign-in (PIN). This protects the app screens on this device, not the stored data itself. ---- */
     signedIn: () => !!session && state.team.some((t) => t.id === session && !t.blocked),
     signOut() { session = null; },
-    pinLenOf: (id) => { const u = state.team.find((t) => t.id === id); return (u && u.pinLen) || 0; },
-    hasAdminPin: () => state.team.some((t) => t.role === 'admin' && !!t.pinHash),
+    isAccount: () => !!state.live.account,
+    pinLenOf: (id) => { if (state.live.account && state.live.account.userId === id) return state.live.account.lock.len; const u = state.team.find((t) => t.id === id); return (u && u.pinLen) || 0; },
+    hasAdminPin: () => !!state.live.account || state.team.some((t) => t.role === 'admin' && !!t.pinHash),
     firstAdminId: () => (state.team.find((t) => t.role === 'admin') || state.team[0]).id,
     setupAdminPin(pin) {
       if (S.hasAdminPin()) throw new Error('An admin PIN already exists.');
@@ -103,23 +114,35 @@
       const u = state.team.find((t) => t.id === id);
       if (!u) throw new Error('Choose who is signing in.');
       if (u.blocked) throw new Error('This account is blocked. Ask the admin.');
-      if (!u.pinHash) throw new Error('No PIN is set for this person yet. Ask the admin.');
+      /* with a company account only its owner unlocks this phone; the check value stays on this phone and is never synced */
+      const a = state.live.account;
+      if (a && a.userId !== id) throw new Error('This phone is logged in as someone else.');
+      const lock = a ? a.lock : { salt: u.salt, hash: u.pinHash, len: u.pinLen };
+      if (!lock.hash) throw new Error('No PIN is set for this person yet. Ask the admin.');
       const f = fails[id] || { n: 0, until: 0 }, now = Date.now();
       if (f.until > now) throw new Error('Too many tries. Wait ' + Math.ceil((f.until - now) / 1000) + ' seconds.');
-      if (hashPin(pin, u.salt) !== u.pinHash) {
+      if (hashPin(pin, lock.salt) !== lock.hash) {
         f.n++; if (f.n >= 5) { f.until = now + 30000; f.n = 0; }
         fails[id] = f; throw new Error('Wrong PIN.');
       }
       fails[id] = { n: 0, until: 0 };
-      if (!u.pinLen) u.pinLen = String(pin).length;
+      if (!a && !u.pinLen) u.pinLen = String(pin).length;
       session = id; state.me = id; save();
     },
     setPin(id, pin) {
+      if (state.live.account) throw new Error('PINs of company accounts are changed on the server.');
       if (id !== state.me && !S.isAdmin()) throw new Error('Only an admin can set another person\'s PIN.');
       pinCheck(pin);
       const m = state.team.find((t) => t.id === id); if (!m) throw new Error('Person not found.');
+      pinUnique(pin, id);
       m.salt = uid(); m.pinHash = hashPin(pin, m.salt); m.pinLen = String(pin).length;
       log('PIN set for ' + m.name); save();
+    },
+    /* a random PIN of the given length that nobody in this company uses yet */
+    freePin(len) {
+      len = Math.min(6, Math.max(4, Number(len) || 4));
+      for (let i = 0; i < 500; i++) { const p = String(Math.floor(Math.random() * Math.pow(10, len))).padStart(len, '0'); if (!pinTaken(p, null)) return p; }
+      throw new Error('No free ' + len + '-digit PIN left. Use a longer PIN.');
     },
     changeOwnPin(cur, pin) {
       const u = S.user();
@@ -289,10 +312,12 @@
 
     /* ---- team / settings (admin only) ---- */
     addMember(name, role, pin, preset) {
+      if (state.live.account) throw new Error('People of company accounts are added on the server.');
       if (!S.isAdmin()) throw new Error('Only an admin can add team members.');
       name = (name || '').trim();
       if (!name) throw new Error('Name is required.');
       pinCheck(pin);
+      pinUnique(pin, null);
       const isA = role === 'admin';
       const m = { id: uid(), name, role: isA ? 'admin' : 'member', blocked: false, perm: isA ? {} : permObj((PRESETS[preset] || PRESETS.field).perm) };
       m.salt = uid(); m.pinHash = hashPin(pin, m.salt); m.pinLen = String(pin).length;
@@ -376,6 +401,32 @@
       Object.assign(state.settings, { company: d.company || 'My Company', currency: d.currency || 'SAR', countryCode: String(d.countryCode || state.settings.countryCode || '966').replace(/D/g, '') || '966', invoicePrefix: d.invoicePrefix || 'INV-', billPrefix: d.billPrefix || 'BILL-' });
       save();
     },
+
+    /* ---- company account on this phone ---- */
+    setLocalPin(pin) { const a = state.live.account; if (!a) return; const salt = uid(); a.lock = { salt, hash: hashPin(pin, salt), len: String(pin).length }; saveQuiet(); },
+    /* r = the server's log-in answer. keep: same person as before, so unsent work stays. carry: copy this phone's records into a new company. */
+    beginAccount(r, pin, how) {
+      const live = state.live, old = state;
+      if (!how.keep) {
+        state = defaults();
+        state.live.serverUrl = live.serverUrl;
+        if (how.carry) {
+          ['contacts', 'receivables', 'payables', 'payments', 'expenses', 'categories'].forEach((k) => { state[k] = JSON.parse(JSON.stringify(old[k])); });
+          const mine = (x) => (x ? r.user.id : x); /* the people on this phone had no accounts: their records become the admin's */
+          state.receivables.concat(state.payables).forEach((x) => { x.assignee = mine(x.assignee); delete x.follow; });
+          state.payments.concat(state.expenses).forEach((x) => { x.by = mine(x.by); });
+        }
+        state.team = [Object.assign({ account: true }, r.user)];
+        state.settings.company = r.company.name;
+      }
+      state.me = r.user.id;
+      state.live.account = { userId: r.user.id, orgId: r.company.id, mobile: r.user.mobile };
+      S.setLocalPin(pin);
+      session = r.user.id;
+      return state.live;
+    },
+    /* forget the company and everything of it on this phone */
+    leaveAccount() { const url = state.live.serverUrl; state = defaults(); state.live.serverUrl = url; session = null; saveQuiet(); },
 
     /* ---- backup ---- */
     exportAll: () => JSON.stringify(Object.assign({}, state, { live: undefined }), null, 2),

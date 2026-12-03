@@ -35,14 +35,14 @@ const ok = (body, type) => new Response(body, { status: 200, headers: { 'content
   await t('installs the app files and the receipt reader into separate caches', async () => {
     const w = makeWorld(async (r) => ok('file:' + new URL(r.url).pathname));
     const e = w.event(); w.listeners.install(e); await e.done();
-    assert.ok(w.stores.get('ledgerflow-v5').has(ORIGIN + '/index.html'));
-    assert.ok(w.stores.get('ledgerflow-v5').has(ORIGIN + '/js/app.js'));
+    assert.ok(w.stores.get('ledgerflow-v7').has(ORIGIN + '/index.html'));
+    assert.ok(w.stores.get('ledgerflow-v7').has(ORIGIN + '/js/app.js'));
     assert.ok(w.stores.get('ledgerflow-vendor-v1').has(ORIGIN + '/vendor/tesseract/lang/eng.traineddata'));
   });
   await t('a failed download of the heavy reader does not stop the install', async () => {
     const w = makeWorld(async (r) => (r.url.includes('/vendor/') ? new Response('', { status: 404 }) : ok('x')));
     const e = w.event(); w.listeners.install(e); await e.done();
-    assert.ok(w.stores.get('ledgerflow-v5').has(ORIGIN + '/index.html'));
+    assert.ok(w.stores.get('ledgerflow-v7').has(ORIGIN + '/index.html'));
   });
   await t('a missing app file does stop the install (so a broken release never goes live)', async () => {
     const w = makeWorld(async (r) => (r.url.endsWith('/js/app.js') ? new Response('', { status: 404 }) : ok('x')));
@@ -54,9 +54,9 @@ const ok = (body, type) => new Response(body, { status: 200, headers: { 'content
   });
   await t('activation removes old app caches but keeps the receipt reader', async () => {
     const w = makeWorld(async () => ok('x'));
-    for (const n of ['ledgerflow-v1', 'ledgerflow-v4', 'ledgerflow-v5', 'ledgerflow-vendor-v1']) await w.caches.open(n);
+    for (const n of ['ledgerflow-v1', 'ledgerflow-v4', 'ledgerflow-v7', 'ledgerflow-vendor-v1']) await w.caches.open(n);
     const e = w.event(); w.listeners.activate(e); await e.done();
-    assert.deepStrictEqual([...w.stores.keys()].sort(), ['ledgerflow-v5', 'ledgerflow-vendor-v1']);
+    assert.deepStrictEqual([...w.stores.keys()].sort(), ['ledgerflow-v7', 'ledgerflow-vendor-v1']);
   });
 
   console.log('What it must leave alone');
@@ -69,7 +69,7 @@ const ok = (body, type) => new Response(body, { status: 200, headers: { 'content
   await t('online: serves the live file and refreshes the saved copy', async () => {
     const w = makeWorld(async () => ok('fresh')); const r = (await w.doFetch('/js/app.js')).res;
     assert.strictEqual(await r.text(), 'fresh'); await new Promise((x) => setTimeout(x, 20));
-    assert.ok(w.stores.get('ledgerflow-v5').has(ORIGIN + '/js/app.js'));
+    assert.ok(w.stores.get('ledgerflow-v7').has(ORIGIN + '/js/app.js'));
   });
   await t('offline: opening the app (navigation) shows the saved app, not an error', async () => {
     let up = true; const w = makeWorld(async (r) => { if (!up) throw new TypeError('offline'); return ok('<html>app</html>', 'text/html'); });

@@ -18,7 +18,13 @@ By default the sync server keeps its data in a SQLite file. Set one environment 
 
 ## 2. Run the server with it
 
-On your own computer (PowerShell), from the project folder:
+The easiest way is a file named `server/.env` (it is ignored by git and never committed) with one line:
+
+```
+MONGODB_URI=mongodb+srv://USER:PASSWORD@cluster.mongodb.net/
+```
+
+No `$env:`, no quotes, and a password with `@` must be written `%40` (see above). The server and the test script read this file by themselves. Or, in PowerShell, from the project folder:
 
 ```
 cd server
@@ -39,7 +45,9 @@ $env:MONGODB_URI = "mongodb+srv://USER:PASSWORD@cluster.mongodb.net/"
 npm run test:atlas
 ```
 
-This runs the 36 server checks in a throw-away database and deletes it afterwards. Run it once before you trust the setup.
+This runs the 36 server checks and a test where 20 phones pay the same invoice at the same instant (only 3 of 30 may fit into 100), each in a throw-away database, and deletes the databases afterwards. Run it once before you trust a new cluster.
+
+Tested on a real Atlas cluster on 2 December 2026: all 41 checks passed, including the simultaneous payments.
 
 ## How it behaves
 
@@ -54,6 +62,6 @@ Data already in the SQLite file is **not** copied automatically. If you only tes
 
 ## Limits
 
-- The automated tests in the project run against a pretend MongoDB, because no real one was available while building. `npm run test:atlas` is the real check.
+- `npm test` uses a pretend MongoDB so it runs anywhere. `npm run test:atlas` is the real check.
 - The sync server still has to run somewhere (it is a normal Node program). MongoDB replaces only the disk.
 - Backups: turn on Atlas backups (paid clusters) or export regularly. The free M0 cluster has no automatic backup.

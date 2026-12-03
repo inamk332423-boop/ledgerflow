@@ -10,8 +10,8 @@
     "apk": "cap sync android && cd android && gradlew.bat assembleDebug",
     "server": "node server/server.js",
     "connector": "node connector/connector.js",
-    "test": "node server/test/server.test.js && node connector/test/connector.test.js && node connector/test/odoo.test.js && node test/scan.test.js && node test/sw.test.js && npm run test:mongo-fake",
-    "test:mongo-fake": "node server/test/run-mongo.js server/test/server.test.js && node server/test/run-mongo.js connector/test/connector.test.js && node server/test/run-mongo.js connector/test/odoo.test.js",
+    "test": "node server/test/server.test.js && node connector/test/connector.test.js && node connector/test/odoo.test.js && node test/scan.test.js && node test/sw.test.js && node test/pins.test.js && node server/test/race.test.js && node server/test/accounts.test.js && npm run test:mongo-fake",
+    "test:mongo-fake": "node server/test/run-mongo.js server/test/server.test.js && node server/test/run-mongo.js connector/test/connector.test.js && node server/test/run-mongo.js connector/test/odoo.test.js && node server/test/run-mongo.js server/test/race.test.js && node server/test/run-mongo.js server/test/accounts.test.js",
     "test:atlas": "node server/test/run-atlas.js"
   },
   "dependencies": {

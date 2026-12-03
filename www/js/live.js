@@ -45,6 +45,7 @@
     const admin = L().role === 'admin', out = [];
     ORDER.forEach((coll) => {
       if (!admin && ADMIN_COLLS.includes(coll)) return;
+      if (coll === 'team' && L().account) return;   /* people are managed through the account screens */
       const sigs = L().sig[coll] || {};
       listDocs(coll).forEach((d) => { const sg = sigOf(d); if (sigs[d.id] !== sg) out.push({ coll, id: d.id, baseRev: revOf(coll, d.id), data: d, sig: sg }); });
     });
@@ -75,7 +76,7 @@
     const l = L(), o = opt || {}, ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 25000);
     try {
       const headers = { 'Content-Type': 'application/json' };
-      if (!o.noAuth) headers.Authorization = 'Bearer ' + l.token;
+      if (!o.noAuth) headers.Authorization = 'Bearer ' + (o.token || l.token);
       const r = await fetch((o.base || l.serverUrl) + url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { const e = new Error(j.error || 'Server error ' + r.status); e.status = r.status; throw e; }
@@ -137,6 +138,8 @@
     st.nextBill = Math.max(st.nextBill || 1, top(S.state.payables, st.billPrefix) + 1);
     if (!S.state.team.length) S.state.team.push({ id: 'admin', name: 'Admin', role: 'admin', blocked: false, perm: {} });
     if (!S.state.team.some((t) => t.id === S.state.me)) S.state.me = S.state.team[0].id;
+    const a = L().account;
+    if (a) { S.state.me = a.userId; const u = S.state.team.find((t) => t.id === a.userId); if (u) { L().role = u.role === 'admin' ? 'admin' : 'device'; if (u.mobile) a.mobile = u.mobile; } }
   }
 
   function emit(info) { listeners.forEach((f) => { try { f(info); } catch (e) { /* a listener must not stop syncing */ } }); }
@@ -159,6 +162,9 @@
       S.saveQuiet();
       emit({ pushed, pulled, newFollow: S.newFollowUps().length > before });
     } catch (e) {
+      if (e.status === 401 && l.account && L() === l) { /* blocked, PIN reset or removed: lock the app until they log in again */
+        l.token = ''; l.lastError = 'Please log in again.'; S.signOut(); S.saveQuiet(); emit({ expired: true }); return;
+      }
       l.lastError = e.status === 401 ? 'This device was removed from the server. Pair it again.' : e.message;
       S.saveQuiet(); emit({ error: l.lastError });
     }
@@ -198,6 +204,51 @@
   }
   function disconnect() { Object.assign(L(), { token: '', deviceId: '', role: '', lastError: '' }); adminCache = null; S.saveQuiet(); emit({ disconnected: true }); }
 
+  /* ---- company accounts ---- */
+  async function accountServer(url) {
+    const base = normalizeUrl(url), h = await api('GET', '/api/health', null, { base, noAuth: true });
+    if (!h.ok || h.app !== 'ledgerflow-sync') throw new Error('That address is not a LedgerFlow sync server.');
+    if (!h.accounts) throw new Error('This server is an older version without company accounts. Update the server first.');
+    return { base, serverId: h.serverId };
+  }
+  const deviceName = () => (/iphone|ipad/i.test(navigator.userAgent) ? 'iPhone' : /android/i.test(navigator.userAgent) ? 'Android phone' : 'Web browser');
+  async function enter(p, r, pin, carry, confirmReplace) {
+    const l = L(), a = l.account;
+    const same = !!a && a.userId === r.user.id && l.serverId === p.serverId;
+    if (!same && !carry && confirmReplace && hasLocalData() && !confirmReplace()) {
+      await api('POST', '/api/logout', {}, { base: p.base, token: r.token }).catch(() => {});
+      return null;
+    }
+    const now = S.beginAccount(r, pin, { keep: same, carry });
+    if (!same) { now.cursor = 0; now.rev = {}; now.sig = {}; now.rejected = []; }
+    Object.assign(now, { serverUrl: p.base, serverId: p.serverId, token: r.token, deviceId: r.deviceId, deviceName: deviceName(), role: r.role, kind: r.kind, lastError: '' });
+    adminCache = null; S.saveQuiet();
+    if (inflight) await inflight;
+    try { if (!same) await pullAll(); } catch (e) { /* the next sync tries again */ }
+    await sync();
+    S.save();
+    return { ok: true };
+  }
+  async function signup(url, data, carry) {
+    const p = await accountServer(url);
+    const r = await api('POST', '/api/signup', Object.assign({ deviceName: deviceName() }, data), { base: p.base, noAuth: true });
+    return enter(p, r, data.pin, carry);
+  }
+  async function login(url, data, confirmReplace) {
+    const p = await accountServer(url);
+    const r = await api('POST', '/api/login', Object.assign({ deviceName: deviceName() }, data), { base: p.base, noAuth: true });
+    return r.choose ? r : enter(p, r, data.pin, false, confirmReplace);
+  }
+  async function changePin(current, pin) { await api('POST', '/api/me/pin', { current, pin }); S.setLocalPin(pin); }
+  async function addUser(d) { const r = await api('POST', '/api/users', d); await sync(); return r; }
+  async function updateUser(id, d) { const r = await api('POST', '/api/users/' + id, d); await sync(); return r; }
+  async function logout() {
+    await sync();
+    if (L().token && pendingCount() && !confirm('Some changes could not be sent to the server. Log out anyway and lose them?')) return false;
+    if (L().token) await api('POST', '/api/logout', {}).catch(() => {});
+    adminCache = null; S.leaveAccount(); return true;
+  }
+
   /* ---- admin tools (admin devices only) ---- */
   async function loadAdmin(force) {
     if (!L().token || L().role !== 'admin') return null;
@@ -211,6 +262,7 @@
   }
 
   window.Live = {
+    signup, login, logout, changePin, addUser, updateUser,
     start, touch, sync, probe, connect, disconnect, loadAdmin, hasLocalData, pendingCount,
     onChange: (f) => listeners.push(f),
     cached: () => adminCache,

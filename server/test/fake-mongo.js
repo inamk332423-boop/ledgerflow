@@ -15,6 +15,7 @@ function matches(doc, filter) {
     if (want && typeof want === 'object' && !Array.isArray(want) && Object.keys(want).some((x) => x[0] === '$')) {
       return Object.keys(want).every((op) => {
         if (op === '$ne') return !eq(have, want[op]);
+        if (op === '$exists') return (have !== undefined) === want[op];
         if (op === '$gt') return have > want[op];
         if (op === '$regex') return typeof have === 'string' && new RegExp(want[op]).test(have);
         throw new Error('fake mongo: unsupported operator ' + op);
@@ -35,6 +36,8 @@ class Collection {
       if (clash) throw Object.assign(new Error('E11000 duplicate key error on ' + this.name), { code: 11000 });
     }
   }
+  async dropIndex() { throw new Error('index not found'); }
+  async updateMany(filter, update) { const hit = this.rows.filter((x) => matches(x, filter)); hit.forEach((r) => this.apply(r, update)); return { matchedCount: hit.length }; }
   async findOne(filter) { const r = this.rows.find((x) => matches(x, filter || {})); return r ? structuredClone(r) : null; }
   find(filter) {
     const self = this; let sort = null, lim = 0;

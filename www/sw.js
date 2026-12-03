@@ -1,7 +1,7 @@
 /* LedgerFlow service worker: the app opens instantly and works with no internet. */
-const CACHE = 'ledgerflow-v5';          /* app files: replaced on every release */
+const CACHE = 'ledgerflow-v7';          /* app files: replaced on every release */
 const VENDOR = 'ledgerflow-vendor-v1';  /* the receipt-reading engine: big, never changes, kept between releases */
-const SHELL = ['./', 'index.html', 'offline.html', 'css/app.css', 'js/store.js', 'js/live.js', 'js/sync.js', 'js/scan.js', 'js/pwa.js', 'js/app.js', 'manifest.webmanifest', 'img/sar.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
+const SHELL = ['./', 'index.html', 'offline.html', 'css/app.css', 'js/store.js', 'js/live.js', 'js/sync.js', 'js/scan.js', 'js/pwa.js', 'js/account.js', 'js/app.js', 'manifest.webmanifest', 'img/sar.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 const HEAVY = ['vendor/tesseract/tesseract.min.js', 'vendor/tesseract/worker.min.js', 'vendor/tesseract/tesseract-core-lstm.wasm.js', 'vendor/tesseract/lang/eng.traineddata'];
 
 self.addEventListener('install', (e) => {

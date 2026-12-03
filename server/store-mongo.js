@@ -3,7 +3,9 @@
   MongoDB storage (for example a free MongoDB Atlas cluster). Used when MONGODB_URI is set.
   The data lives in the cloud, so the server itself keeps no files and can be restarted or moved freely.
 
-  Collections: meta, docs, devices, codes, conflicts, events. Every write that matters happens inside a
+  Collections: meta, docs, devices, codes, conflicts, events, orgs, users, throttle.
+  Rows that belong to a company carry its id in "org" ('' is the original setup-code company).
+  Every write that matters happens inside a
   transaction (Atlas supports them). Every write batch also bumps the one "seq" counter document, so two
   batches that run at the same moment conflict and one is retried: that is what keeps the "payment cannot
   be above the pending balance" rule safe even with several server copies running.
@@ -16,72 +18,80 @@ module.exports = function mongoStore({ driver, uri, dbName }) {
   const doc = (r) => (r ? { coll: r.coll, id: r.id, rev: r.rev, seq: r.seq, deleted: !!r.deleted, by: r.by, data: r.data } : null);
   const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+  const user = (u) => (u ? { id: u._id, org: u.org, name: u.name, mobile: u.mobile, email: u.email, role: u.role, perm: u.perm || {}, blocked: !!u.blocked, pinKey: u.pinKey } : null);
+  const device = (d) => ({ org: d.org || '', userId: d.userId || '', id: d._id, name: d.name, kind: d.kind, role: d.role, created: d.created, lastSeen: d.lastSeen, revoked: !!d.revoked });
+  const result = (r) => (r && r.value !== undefined ? r.value : r); /* driver 5 returns {value}, driver 6+ returns the document */
+
   /* build(session): the same methods, all running inside one transaction when a session is given */
   const build = (session) => {
     const opt = () => (session ? { session } : {});
+    const counter = async (id) => Number(result(await col('meta').findOneAndUpdate({ _id: id }, { $inc: { v: 1 } }, { upsert: true, returnDocument: 'after', ...opt() })).v);
+
+    /* everything that belongs to one company: the company id is fixed here, so no query can forget it */
+    const scope = (org) => ({
+      async getDoc(coll, id) { return doc(await col('docs').findOne({ org, coll, id }, opt())); },
+      async putDoc(coll, id, data, deviceId, deleted) {
+        const ex = await col('docs').findOne({ org, coll, id }, opt());
+        const rev = (ex ? ex.rev : 0) + 1, seq = await counter('seq');
+        await col('docs').updateOne({ org, coll, id }, { $set: { rev, seq, deleted: !!deleted, data, by: deviceId, upd: now() } }, { upsert: true, ...opt() });
+        return { rev, seq };
+      },
+      async paidSum(recordId, exceptId) {
+        const rows = await col('docs').find({ org, coll: 'payments', deleted: false, 'data.recordId': recordId, id: { $ne: exceptId || '' } }, opt()).toArray();
+        return rows.reduce((a, r) => a + (Number(r.data.amount) || 0), 0);
+      },
+      async numberTaken(coll, field, id, value) { return !!(await col('docs').findOne({ org, coll, id: { $ne: id }, ['data.' + field]: value }, opt())); },
+      async numbersWithPrefix(coll, field, prefix) {
+        const rows = await col('docs').find({ org, coll, ['data.' + field]: { $regex: '^' + escapeRe(prefix) } }, opt()).toArray();
+        return rows.map((r) => String(r.data[field]));
+      },
+      async docsSince(since, limit) { return (await col('docs').find({ org, seq: { $gt: since } }, opt()).sort({ seq: 1 }).limit(limit).toArray()).map(doc); },
+      async listDevices() { return (await col('devices').find({ org }, opt()).sort({ created: 1 }).toArray()).map(device); },
+      async revokeDevice(id) { await col('devices').updateOne({ org, _id: id }, { $set: { revoked: true } }, opt()); },
+      async insertCode(c) { await col('codes').insertOne({ _id: c.code, org, kind: c.kind, role: c.role, expires: c.expires, used: false, createdBy: c.createdBy }, opt()); },
+      async insertConflict(c) { await col('conflicts').insertOne({ _id: c.id, org, coll: c.coll, docId: c.docId, mine: c.mine, theirs: c.theirs, device: c.device, at: now(), resolved: false }, opt()); },
+      async listConflicts() { return (await col('conflicts').find({ org, resolved: false }, opt()).sort({ at: 1 }).toArray()).map((r) => ({ id: r._id, coll: r.coll, docId: r.docId, mine: r.mine, theirs: r.theirs, device: r.device, at: r.at })); },
+      async getConflict(id) { const r = await col('conflicts').findOne({ org, _id: id, resolved: false }, opt()); return r ? { id: r._id, coll: r.coll, docId: r.docId, mine: r.mine, theirs: r.theirs } : null; },
+      async resolveConflict(id) { await col('conflicts').updateOne({ org, _id: id }, { $set: { resolved: true } }, opt()); },
+      async logEvent(deviceId, text) { const n = await counter('event_no'); await col('events').insertOne({ _id: n, org, at: now(), device: deviceId || '', text }, opt()); },
+      async listEvents() { return (await col('events').find({ org }, opt()).sort({ _id: -1 }).limit(100).toArray()).map((e) => ({ id: e._id, at: e.at, device: e.device, text: e.text })); },
+      async listUsers() { return (await col('users').find({ org }, opt()).sort({ created: 1 }).toArray()).map(user); }
+    });
+
     const store = {
-    name: 'mongodb',
-    where: '',
+      name: 'mongodb',
+      where: '',
+      org: scope,
 
-    async metaGet(k) { const r = await col('meta').findOne({ _id: k }, opt()); return r ? r.v : null; },
-    async metaSet(k, v) { await col('meta').updateOne({ _id: k }, { $set: { v } }, { upsert: true, ...opt() }); },
-    async seqNow() { const r = await col('meta').findOne({ _id: 'seq' }, opt()); return r ? Number(r.v) : 0; },
-    async nextSeq() {
-      const r = await col('meta').findOneAndUpdate({ _id: 'seq' }, { $inc: { v: 1 } }, { upsert: true, returnDocument: 'after', ...opt() });
-      return Number((r && r.value !== undefined ? r.value : r).v); /* driver 5 returns {value}, driver 6+ returns the document */
-    },
+      async metaGet(k) { const r = await col('meta').findOne({ _id: k }, opt()); return r ? r.v : null; },
+      async metaSet(k, v) { await col('meta').updateOne({ _id: k }, { $set: { v } }, { upsert: true, ...opt() }); },
+      async seqNow() { const r = await col('meta').findOne({ _id: 'seq' }, opt()); return r ? Number(r.v) : 0; },
 
-    async getDoc(coll, id) { return doc(await col('docs').findOne({ coll, id }, opt())); },
-    async putDoc(coll, id, data, deviceId, deleted) {
-      const ex = await col('docs').findOne({ coll, id }, opt());
-      const rev = (ex ? ex.rev : 0) + 1, seq = await store.nextSeq();
-      await col('docs').updateOne({ coll, id }, { $set: { rev, seq, deleted: !!deleted, data, by: deviceId, upd: now() } }, { upsert: true, ...opt() });
-      return { rev, seq };
-    },
-    async paidSum(recordId, exceptId) {
-      const rows = await col('docs').find({ coll: 'payments', deleted: false, 'data.recordId': recordId, id: { $ne: exceptId || '' } }, opt()).toArray();
-      return rows.reduce((a, r) => a + (Number(r.data.amount) || 0), 0);
-    },
-    async numberTaken(coll, field, id, value) { return !!(await col('docs').findOne({ coll, id: { $ne: id }, ['data.' + field]: value }, opt())); },
-    async numbersWithPrefix(coll, field, prefix) {
-      const rows = await col('docs').find({ coll, ['data.' + field]: { $regex: '^' + escapeRe(prefix) } }, opt()).toArray();
-      return rows.map((r) => String(r.data[field]));
-    },
-    async docsSince(since, limit) { return (await col('docs').find({ seq: { $gt: since } }, opt()).sort({ seq: 1 }).limit(limit).toArray()).map(doc); },
+      /* the "server set up with a setup code" mode: devices that belong to no company account */
+      async adminExists() { return !!(await col('devices').findOne({ org: '', role: 'admin', revoked: false }, opt())); },
+      async insertDevice(d) { await col('devices').insertOne({ _id: d.id, org: d.org || '', userId: d.userId || '', name: d.name, kind: d.kind, role: d.role, tokenHash: d.tokenHash, created: now(), lastSeen: now(), revoked: false }, opt()); },
+      async deviceByToken(hash) {
+        const d = await col('devices').findOne({ tokenHash: hash, revoked: false }, opt()); if (!d) return null;
+        await col('devices').updateOne({ _id: d._id }, { $set: { lastSeen: now() } }, opt());
+        return device(d);
+      },
+      async takeCode(code) { /* the used flag is flipped in the same step it is checked, so a code can never work twice */
+        const c = result(await col('codes').findOneAndUpdate({ _id: code, used: false }, { $set: { used: true } }, { returnDocument: 'before', ...opt() })); if (!c) return null;
+        return { org: c.org || '', code: c._id, kind: c.kind, role: c.role, expires: c.expires };
+      },
 
-    async adminExists() { return !!(await col('devices').findOne({ role: 'admin', revoked: false }, opt())); },
-    async insertDevice(d) { await col('devices').insertOne({ _id: d.id, name: d.name, kind: d.kind, role: d.role, tokenHash: d.tokenHash, created: now(), lastSeen: now(), revoked: false }, opt()); },
-    async deviceByToken(hash) {
-      const d = await col('devices').findOne({ tokenHash: hash, revoked: false }, opt()); if (!d) return null;
-      await col('devices').updateOne({ _id: d._id }, { $set: { lastSeen: now() } }, opt());
-      return { id: d._id, name: d.name, kind: d.kind, role: d.role, created: d.created, lastSeen: d.lastSeen, revoked: false };
-    },
-    async listDevices() { return (await col('devices').find({}, opt()).sort({ created: 1 }).toArray()).map((d) => ({ id: d._id, name: d.name, kind: d.kind, role: d.role, created: d.created, lastSeen: d.lastSeen, revoked: !!d.revoked })); },
-    async revokeDevice(id) { await col('devices').updateOne({ _id: id }, { $set: { revoked: true } }, opt()); },
+      /* ---- company accounts ---- */
+      async insertOrg(o) { await col('orgs').insertOne({ _id: o.id, name: o.name, pinSalt: o.pinSalt, created: now() }, opt()); },
+      async getOrg(id) { const o = await col('orgs').findOne({ _id: id }, opt()); return o ? { id: o._id, name: o.name, pinSalt: o.pinSalt } : null; },
+      async insertUser(u) { await col('users').insertOne({ _id: u.id, org: u.org, name: u.name, mobile: u.mobile, email: u.email, role: u.role, perm: u.perm || {}, blocked: !!u.blocked, pinKey: u.pinKey, created: now() }, opt()); },
+      async getUser(id) { return user(await col('users').findOne({ _id: id }, opt())); },
+      async usersByMobile(mobile) { return (await col('users').find({ mobile }, opt()).sort({ created: 1 }).toArray()).map(user); },
+      async updateUser(u) { await col('users').updateOne({ _id: u.id }, { $set: { name: u.name, email: u.email, role: u.role, perm: u.perm || {}, blocked: !!u.blocked, pinKey: u.pinKey } }, opt()); },
+      async revokeUserDevices(userId, exceptId) { await col('devices').updateMany({ userId, _id: { $ne: exceptId || '' } }, { $set: { revoked: true } }, opt()); },
+      async getThrottle(k) { const r = await col('throttle').findOne({ _id: k }, opt()); return r ? r.v : null; },
+      async setThrottle(k, v) { await col('throttle').updateOne({ _id: k }, { $set: { v } }, { upsert: true, ...opt() }); },
 
-    async insertCode(c) { await col('codes').insertOne({ _id: c.code, kind: c.kind, role: c.role, expires: c.expires, used: false, createdBy: c.createdBy }, opt()); },
-    async takeCode(code) { /* the used flag is flipped in the same step it is checked, so a code can never work twice */
-      const r = await col('codes').findOneAndUpdate({ _id: code, used: false }, { $set: { used: true } }, { returnDocument: 'before', ...opt() });
-      const c = r && r.value !== undefined ? r.value : r; if (!c) return null;
-      return { code: c._id, kind: c.kind, role: c.role, expires: c.expires };
-    },
-
-    async insertConflict(c) { await col('conflicts').insertOne({ _id: c.id, coll: c.coll, docId: c.docId, mine: c.mine, theirs: c.theirs, device: c.device, at: now(), resolved: false }, opt()); },
-    async listConflicts() { return (await col('conflicts').find({ resolved: false }, opt()).sort({ at: 1 }).toArray()).map((r) => ({ id: r._id, coll: r.coll, docId: r.docId, mine: r.mine, theirs: r.theirs, device: r.device, at: r.at })); },
-    async getConflict(id) { const r = await col('conflicts').findOne({ _id: id, resolved: false }, opt()); return r ? { id: r._id, coll: r.coll, docId: r.docId, mine: r.mine, theirs: r.theirs } : null; },
-    async resolveConflict(id) { await col('conflicts').updateOne({ _id: id }, { $set: { resolved: true } }, opt()); },
-
-    async logEvent(deviceId, text) {
-      const n = await store.eventNo();
-      await col('events').insertOne({ _id: n, at: now(), device: deviceId || '', text }, opt());
-    },
-    async eventNo() {
-      const r = await col('meta').findOneAndUpdate({ _id: 'event_no' }, { $inc: { v: 1 } }, { upsert: true, returnDocument: 'after', ...opt() });
-      return Number((r && r.value !== undefined ? r.value : r).v);
-    },
-    async listEvents() { return (await col('events').find({}, opt()).sort({ _id: -1 }).limit(100).toArray()).map((e) => ({ id: e._id, at: e.at, device: e.device, text: e.text })); },
-
-    async transaction(fn) { return fn(store); } /* already inside one */
+      async transaction(fn) { return fn(store); } /* already inside one */
     };
     return store;
   };
@@ -93,9 +103,14 @@ module.exports = function mongoStore({ driver, uri, dbName }) {
     await client.connect();
     db = client.db(dbName);
     base.where = 'MongoDB database "' + dbName + '"';
-    await col('docs').createIndex({ coll: 1, id: 1 }, { unique: true });
-    await col('docs').createIndex({ seq: 1 });
-    await col('docs').createIndex({ coll: 1, 'data.recordId': 1 });
+    /* databases made before company accounts: every old row belongs to the original company ('') */
+    for (const n of ['docs', 'devices', 'codes', 'conflicts', 'events']) await col(n).updateMany({ org: { $exists: false } }, { $set: { org: '' } });
+    try { await col('docs').dropIndex('coll_1_id_1'); } catch (e) { /* not there: fine */ }
+    await col('docs').createIndex({ org: 1, coll: 1, id: 1 }, { unique: true });
+    await col('docs').createIndex({ org: 1, seq: 1 });
+    await col('docs').createIndex({ org: 1, coll: 1, 'data.recordId': 1 });
+    await col('users').createIndex({ org: 1, mobile: 1 }, { unique: true });
+    await col('users').createIndex({ mobile: 1 });
     await col('devices').createIndex({ tokenHash: 1 }, { unique: true });
     /* make the counters exist now, so two first writes can never both try to create them */
     for (const k of ['seq', 'event_no']) await col('meta').updateOne({ _id: k }, { $setOnInsert: { v: 0 } }, { upsert: true });

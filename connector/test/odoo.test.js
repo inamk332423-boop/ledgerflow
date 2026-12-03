@@ -58,7 +58,7 @@ const odoo = http.createServer((req, res) => {
 
 (async () => {
   await new Promise((r) => odoo.listen(ODOO_PORT, '127.0.0.1', r));
-  const srv = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], { env: Object.assign({}, process.env, { PORT, DATA_DIR: path.join(tmp, 'srv'), SETUP_CODE: 'TEST-CODE', SERVE_APP: '0' }) });
+  const srv = spawn(process.execPath, [path.join(ROOT, 'server', 'server.js')], { env: Object.assign({}, process.env, { PORT, DATA_DIR: path.join(tmp, 'srv'), SETUP_CODE: 'TEST-CODE', SERVE_APP: '0', LF_ENV_FILE: 'none' }) });
   for (let i = 0; i < 50; i++) { try { await fetch(base + '/api/health'); break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } }
   try {
     const admin = (await call('POST', '/api/setup', null, { setupCode: 'TEST-CODE', name: 'Owner' })).body.token;
