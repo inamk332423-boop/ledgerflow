@@ -194,7 +194,7 @@
         <div class="trend">${x.months.map((m) => '<div class="col"><div class="stack"><i class="y" style="height:' + Math.round((m.billed / max) * 100) + '%" title="' + L.billed + '"></i><i class="g" style="height:' + Math.round((m.settled / max) * 100) + '%" title="' + L.settled + '"></i></div><small>' + m.key.slice(5) + '</small></div>').join('')}</div>
         <p class="legend"><span class="dot y"></span>${L.billed} <span class="dot g"></span>${L.settled}</p></div>
       <div class="card"><h3>${L.pays}</h3>${x.pays.length ? x.pays.slice().sort((p, q) => q.date.localeCompare(p.date)).slice(0, 10).map((p) => '<div class="row tap" data-act="open-contact" data-id="' + p.contactId + '"><div><b>' + esc(S.contactName(p.contactId)) + '</b><small>' + esc(p.no) + ' · ' + esc(p.date) + ' · ' + esc(p.method) + '</small></div><b class="' + posCls + '">' + money(p.amount) + '</b></div>').join('') : '<p class="muted">No payments yet.</p>'}</div>
-      ${S.can('export') ? `<div class="btnrow"><button class="btn ghost" data-act="rep-csv" data-kind="${kind}">Download ${isR ? 'receivables' : 'payables'} report (CSV)</button></div>` : ''}`;
+      ${S.can('export') ? `<div class="btnrow"><button class="btn ghost" data-act="rep-csv" data-kind="${kind}">Download ${isR ? 'receivables' : 'payables'} report (CSV)</button><button class="btn ghost" data-act="rep-xlsx" data-kind="${kind}">Excel (.xlsx)</button></div>` : ''}`;
   }
 
   function expenseReport() {
@@ -227,6 +227,24 @@
     const rows = [['Document', 'Contact', 'Date', 'Due', 'Total', 'Paid', 'Pending', 'Status']];
     S.visible(kind).forEach((r) => rows.push([r.doc, S.contactName(r.contactId), r.date, r.due, r.total, S.paidOf(kind, r.id), S.pendingOf(kind, r), S.statusOf(kind, r)]));
     return '\uFEFF' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n';
+  }
+
+  /* ---------- Excel downloads (.xlsx) ---------- */
+  function sheetOf(kind) {
+    const rows = [['Document', 'Contact', 'Date', 'Due', 'Total', 'Paid', 'Pending', 'Status']];
+    S.visible(kind).forEach((r) => rows.push([r.doc, S.contactName(r.contactId), r.date, r.due, r.total, S.paidOf(kind, r.id), S.pendingOf(kind, r), S.statusOf(kind, r)]));
+    return rows;
+  }
+  function excelAll() {
+    if (!S.can('export')) throw new Error('You do not have permission to export data.');
+    const ids = { receivables: new Set(S.visible('receivables').map((r) => r.id)), payables: new Set(S.visible('payables').map((r) => r.id)) };
+    const pays = [['Receipt no.', 'Date', 'Type', 'Contact', 'Amount', 'Method', 'Bank reference', 'Note', 'Entered by']];
+    st().payments.filter((p) => ids[p.kind] && ids[p.kind].has(p.recordId)).sort((a, b) => a.date.localeCompare(b.date)).forEach((p) => pays.push([p.no, p.date, p.kind === 'receivables' ? 'Received' : 'Paid', S.contactName(p.contactId), p.amount, p.method, p.ref || '', p.note || '', nameOf(p.by)]));
+    const exps = [['Expense no.', 'Date', 'Category', 'Amount', 'Status', 'Note', 'Receipt no.', 'Entered by']];
+    S.visibleExpenses().forEach((e) => exps.push([e.no || '', e.date, e.category, e.amount, e.status, e.note || '', e.ref || '', nameOf(e.by)]));
+    const cons = [['Name', 'Type', 'Phone', 'Email']];
+    st().contacts.forEach((c) => cons.push([c.name, c.type || '', c.phone || c.mobile || '', c.email || '']));
+    return Xlsx.workbook([{ name: 'Receivables', rows: sheetOf('receivables') }, { name: 'Payables', rows: sheetOf('payables') }, { name: 'Payments', rows: pays }, { name: 'Expenses', rows: exps }, { name: 'Contacts', rows: cons }]);
   }
 
   views.sync = () => {
@@ -332,9 +350,9 @@
         <a class="btn" href="#assign">Assign existing records</a>
       </div>
       ${myAccountCard()}
-      ${S.isAccount() ? '<div class="card"><h3>Backup</h3><p class="muted">Your company records are kept on the server.</p><button class="btn" data-act="backup">Download a copy</button></div>' : `<div class="card"><h3>Backup &amp; restore</h3>
+      ${S.isAccount() ? '<div class="card"><h3>Backup</h3><p class="muted">Your company records are kept on the server.</p><button class="btn" data-act="backup">Download a copy</button> <button class="btn ghost" data-act="excel-all">Download all data (Excel)</button></div>' : `<div class="card"><h3>Backup &amp; restore</h3>
         <p class="muted">All data lives on this device. Take a backup regularly.</p>
-        <div class="btnrow"><button class="btn" data-act="backup">Download backup</button><label class="btn ghost filebtn">Restore<input type="file" id="restore-file" accept=".json,application/json" hidden></label></div>
+        <div class="btnrow"><button class="btn" data-act="backup">Download backup</button><button class="btn ghost" data-act="excel-all">All data (Excel)</button><label class="btn ghost filebtn">Restore<input type="file" id="restore-file" accept=".json,application/json" hidden></label></div>
       </div>
 `}
       <div class="card"><h3>Activity</h3>${st().activity.slice(0, 15).map((a) => `<div class="row"><small>${new Date(a.at).toLocaleString()} — ${esc(a.text)}</small></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
@@ -386,8 +404,8 @@
         <div id="bank-box" hidden>
           <label>Bank reference / transaction no. (optional)</label><input name="ref" placeholder="e.g. TRX-48213">
           <label>Payment slip (optional)</label>
-          <input type="file" id="slip-file" name="slipfile" accept="image/*,application/pdf">
-          <p class="muted" id="slip-info">Attach a photo or PDF of the bank slip. You can skip this.</p>
+          <input type="file" id="slip-file" name="slipfile" accept="*/*">
+          <p class="muted" id="slip-info">Attach any file: a photo, PDF, WhatsApp file or document. It is kept as a PDF where possible. You can skip this.</p>
         </div>
         <button class="btn">Save payment</button></form>` : ''}
       <div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>`);
@@ -451,10 +469,10 @@
       <label>Invoice or receipt</label>
       <label class="btn scanbtn" for="exp-cam">📷 Take a photo of the receipt</label>
       <input type="file" id="exp-cam" class="pick" accept="image/*" capture="environment">
-      <label class="linkbtn pickfile" for="exp-file">or choose a photo or PDF from this phone</label>
-      <input type="file" id="exp-file" name="invfile" class="pick" accept="image/*,application/pdf">
+      <label class="linkbtn pickfile" for="exp-file">or choose any file (WhatsApp, Files, documents)</label>
+      <input type="file" id="exp-file" name="invfile" class="pick" accept="*/*">
       <img id="exp-prev" class="slipimg" alt="" hidden>
-      <p class="muted" id="exp-info">The photo becomes a PDF, and the amount and date are read from it for you.</p>
+      <p class="muted" id="exp-info">Photos and documents become a PDF. For a photo, the amount and date are read for you.</p>
       <label>Number printed on the receipt (optional)</label><input name="ref">
       ${S.can('approve_expenses') ? '' : '<p class="muted">Your expense will be sent to the admin for approval.</p>'}
       <div class="btnrow"><button class="btn">Save</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>`);
@@ -616,13 +634,10 @@
   }
   function onSlip(file) {
     const info = $('#slip-info');
-    const set = (data) => { slip = { data, name: file.name }; info.textContent = 'Attached: ' + file.name + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
-    if (/^image\//.test(file.type)) return compressImage(file, (data) => { set(data); readSlip(file); });
-    if (file.type === 'application/pdf') {
-      if (file.size > 500 * 1024) { $('#slip-file').value = ''; return toast('PDF is over 500 KB. Attach a photo of the slip instead.', true); }
-      const rd = new FileReader(); rd.onload = () => set(String(rd.result)); rd.readAsDataURL(file); return;
-    }
-    $('#slip-file').value = ''; toast('Attach a photo or a PDF.', true);
+    const set = (data, nm) => { nm = nm || file.name; slip = { data, name: nm }; info.textContent = 'Attached: ' + nm + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
+    if (/^image\//.test(file.type) && file.type !== 'image/heic' && file.type !== 'image/heif') return compressImage(file, (data) => { set(data); readSlip(file); });
+    Attach.toPdf(file).then((r) => { set(r.data, r.name); if (r.note) toast(r.note); })
+      .catch((e) => { $('#slip-file').value = ''; resetSlip(); toast(e.message, true); });
   }
 
   /* ---------- follow-up jobs: the admin asks a team member to chase a client for payment ---------- */
@@ -687,18 +702,15 @@
   let invoice = null;
   function onInvoice(file) {
     const info = $('#exp-info');
-    const set = (data) => { invoice = { data, name: file.name }; info.textContent = 'Attached: ' + file.name + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
-    if (/^image\//.test(file.type)) return compressImage(file, (data) => {
+    const set = (data, nm) => { nm = nm || file.name; invoice = { data, name: nm }; info.textContent = 'Attached: ' + nm + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
+    if (/^image\//.test(file.type) && file.type !== 'image/heic' && file.type !== 'image/heif') return compressImage(file, (data) => {
       invoice = { data, name: file.name, photo: true };
       const prev = $('#exp-prev'); if (prev) { prev.src = data; prev.hidden = false; }
       if (info) info.textContent = 'Photo added. It will be saved as a PDF.';
       readReceipt(file);
     });
-    if (file.type === 'application/pdf') {
-      if (file.size > 500 * 1024) { $('#exp-file').value = ''; return toast('PDF is over 500 KB. Attach a photo of the invoice instead.', true); }
-      const rd = new FileReader(); rd.onload = () => set(String(rd.result)); rd.readAsDataURL(file); return;
-    }
-    $('#exp-file').value = ''; toast('Attach a photo or a PDF.', true);
+    Attach.toPdf(file).then((r) => { set(r.data, r.name); if (r.note) toast(r.note); })
+      .catch((e) => { $('#exp-file').value = ''; invoice = null; toast(e.message, true); });
   }
   function dataUrlBlob(url) {
     const m = String(url).match(/^data:([^;,]+)[^,]*;base64,(.*)$/); if (!m) return null;
@@ -888,9 +900,9 @@
     'view-invoice': (el) => {
       const e = st().expenses.find((x) => x.id === el.dataset.id); if (!e || !e.invoice) return;
       const by = (st().team.find((t) => t.id === e.by) || {}).name || e.by;
-      const isPdf = e.invoice.startsWith('data:application/pdf');
+      const isPdf = !e.invoice.startsWith('data:image/');
       modal('<h3>' + esc(e.category) + ' · ' + money(e.amount) + '</h3><p class="muted">' + esc(e.date) + ' · ' + esc(by) + (e.note ? ' · ' + esc(e.note) : '') + '</p><p>' + chip(e.status) + '</p>' +
-        (isPdf ? '<p><button class="btn" data-act="save-invoice" data-id="' + e.id + '">Download invoice PDF</button></p>' : '<img class="slipimg" alt="Invoice" src="' + e.invoice + '">') +
+        (isPdf ? '<p><button class="btn" data-act="save-invoice" data-id="' + e.id + '">Download attachment</button></p>' : '<img class="slipimg" alt="Invoice" src="' + e.invoice + '">') +
         (S.can('approve_expenses') && e.status === 'pending' ? '<div class="btnrow"><button class="btn" data-act="exp-decide" data-id="' + e.id + '" data-s="approved">Approve</button><button class="btn ghost" data-act="exp-decide" data-id="' + e.id + '" data-s="rejected">Reject</button></div>' : '') +
         '<div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>');
     },
@@ -921,7 +933,7 @@
     'pay-all': (el) => payAll(el.dataset.kind),
     'view-slip': (el) => {
       const p = st().payments.find((x) => x.id === el.dataset.id); if (!p || !p.slip) return;
-      const isPdf = p.slip.startsWith('data:application/pdf');
+      const isPdf = !p.slip.startsWith('data:image/');
       modal('<h3>Payment slip · ' + esc(p.no) + '</h3>' + (isPdf ? '<p><button class="btn" data-act="save-slip" data-id="' + p.id + '">Download PDF</button></p>' : '<img class="slipimg" alt="Payment slip" src="' + p.slip + '">') + '<div class="btnrow"><button class="btn ghost" data-act="receipt" data-id="' + p.id + '">Back to receipt</button><button class="btn ghost" data-act="close">Close</button></div>');
     },
     'rep-tab': (el) => { views._rep = el.dataset.tab; render(); },
@@ -939,6 +951,8 @@
     remind: (el) => { const r = st().receivables.find((x) => x.id === el.dataset.id); whatsapp(r.contactId, S.pendingOf('receivables', r), r.doc); },
     'remind-contact': (el) => whatsapp(el.dataset.id, contactBalance(el.dataset.id).rec),
 
+    'excel-all': () => guard(() => download('ledgerflow-all-data-' + S.today() + '.xlsx', excelAll())),
+    'rep-xlsx': (el) => guard(() => download('ledgerflow-' + el.dataset.kind + '-report-' + S.today() + '.xlsx', Xlsx.workbook([{ name: el.dataset.kind === 'receivables' ? 'Receivables' : 'Payables', rows: sheetOf(el.dataset.kind) }]))),
     backup: () => download('ledgerflow-backup-' + S.today() + '.json', S.exportAll(), 'application/json'),
     sample: () => { if (confirm('Replace ALL data on this device with sample data?')) { S.loadSample(); location.hash = '#home'; showLock(); toast('Sample data loaded. Sign in as Admin with PIN 1234.'); } },
     reset: () => { if (confirm('Erase ALL data on this device? This cannot be undone. Download a backup first.')) { S.reset(); showLock(); toast('All data erased.'); } },
@@ -1044,7 +1058,7 @@
     if (e.target.id === 'acc-preset' && e.target.value) { const set = S.PRESETS[e.target.value].perm; document.querySelectorAll('#acc-perms input').forEach((i) => { i.checked = set.includes(i.value); }); }
     if (e.target.dataset && e.target.dataset.assignId) { guard(() => { S.assign(e.target.dataset.assignKind, e.target.dataset.assignId, e.target.value); toast('Assigned.'); }); }
     if (e.target.id === 'assign-new') { st().settings.assignNew = e.target.value; S.save(); toast('Saved.'); }
-    if (e.target.id === 'pay-method') { const bank = e.target.value === 'Bank'; $('#bank-box').hidden = !bank; if (!bank) { resetSlip(); $('#slip-file').value = ''; $('#slip-info').textContent = 'Attach a photo or PDF of the bank slip. You can skip this.'; } }
+    if (e.target.id === 'pay-method') { const bank = e.target.value === 'Bank'; $('#bank-box').hidden = !bank; if (!bank) { resetSlip(); $('#slip-file').value = ''; $('#slip-info').textContent = 'Attach any file: a photo, PDF, WhatsApp file or document. It is kept as a PDF where possible. You can skip this.'; } }
     if (e.target.id === 'exp-file' || e.target.id === 'exp-cam') { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
     if (e.target.id === 'slip-file') { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
     if (e.target.id === 'imp-file' && e.target.files[0]) onFile(e.target.files[0]);
@@ -1103,8 +1117,31 @@
     if (!(a && $('#view').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) render(true);
     if (info.newFollow) toast('New follow-up assigned to you.');
   });
+  /* ---------- files shared to the app from WhatsApp (Share -> LedgerFlow) ---------- */
+  let shared = [];
+  async function takeShared() {
+    if (!/[?&]shared=/.test(location.search) || !window.caches) return;
+    history.replaceState(null, '', location.pathname + location.hash);
+    try {
+      const c = await caches.open('ledgerflow-share'), keys = await c.keys(); shared = [];
+      for (const k of keys) { const r = await c.match(k); const b = await r.blob(); shared.push(new File([b], decodeURIComponent(r.headers.get('X-Name') || 'file'), { type: b.type })); await c.delete(k); }
+    } catch (e) { shared = []; }
+    if (shared.length) offerShared();
+  }
+  function offerShared() {
+    modal('<h3>' + shared.length + ' file' + (shared.length > 1 ? 's' : '') + ' received</h3><p class="muted">' + shared.map((f) => esc(f.name)).join('<br>') + '</p>' +
+      '<p>What do you want to do with ' + (shared.length > 1 ? 'the first file' : 'it') + '?</p>' +
+      '<div class="btnrow"><button class="btn" data-act="shared-expense">Add as an expense</button><button class="btn ghost" data-act="shared-pdf">Save as PDF</button></div>' +
+      '<div class="btnrow"><button class="btn ghost" data-act="close">Cancel</button></div>');
+  }
+  actions['shared-expense'] = () => { const f = shared[0]; expenseForm(); if (f) onInvoice(f); };
+  actions['shared-pdf'] = () => {
+    const f = shared[0]; if (!f) return;
+    Attach.toPdf(f).then((r) => { const b = dataUrlBlob(r.data); if (b) saveFile(r.name, b); if (r.note) toast(r.note); }).catch((e) => toast(e.message, true));
+  };
   account.install(actions, submits);
   if (S.signedIn()) render(); else showLock();
   Live.start();
+  if (/[?&]shared=/.test(location.search)) { const t = setInterval(() => { if (S.signedIn() && !lockOpen()) { clearInterval(t); takeShared(); } }, 400); setTimeout(() => clearInterval(t), 120000); }
 
 })();
