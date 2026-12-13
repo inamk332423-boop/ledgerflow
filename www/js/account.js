@@ -12,6 +12,9 @@
     const field = (name, label, attrs) => '<label>' + label + '</label><input name="' + name + '" ' + (attrs || '') + '>';
     const pinField = (name, label) => field(name, label, 'type="password" inputmode="numeric" maxlength="6" autocomplete="off"');
     const mobileField = (v) => field('mobile', 'Mobile number', 'type="tel" inputmode="tel" placeholder="05XXXXXXXX" autocomplete="tel" value="' + esc(v || '') + '"');
+    const otpBlock = () => '<div class="otpbox"><button type="button" class="btn ghost sm" data-act="otp-send">Send a code by SMS</button>' +
+      '<p class="muted otp-msg">A 6-digit code is sent to this mobile number to confirm that it is real.</p>' +
+      field('otp', 'Code from the SMS', 'inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 digits"') + '</div>';
     const serverField = () => '<details class="adv"><summary>Server settings</summary>' + field('server', 'Server address', 'autocapitalize="off" autocorrect="off" value="' + esc(st().live.serverUrl) + '"') + '</details>';
     const link = (act, label) => '<button type="button" class="linkbtn" data-act="' + act + '">' + label + '</button>';
     const hasWork = () => ['contacts', 'receivables', 'payables', 'payments', 'expenses'].some((c) => st()[c].length);
@@ -38,7 +41,7 @@
           '<div class="center">' + (back || link('acc-forget', 'Remove this account from this phone')) + ' ' + link('acc-signup', 'Create company account') + '</div>';
       } else if (m === 'signup') {
         body = '<form data-submit="acc-signup">' + field('company', 'Company name') + field('name', 'Your name', 'autocomplete="name"') + mobileField() +
-          field('email', 'E-mail', 'type="email" autocomplete="email" autocapitalize="off"') + pinField('pin', 'Make a PIN (6 digits)') + pinField('pin2', 'Repeat the PIN') +
+          field('email', 'E-mail', 'type="email" autocomplete="email" autocapitalize="off"') + otpBlock() + pinField('pin', 'Make a PIN (6 digits)') + pinField('pin2', 'Repeat the PIN') +
           (!acc() && hasWork() ? '<label class="chk"><input type="checkbox" name="carry"> Copy the records already on this phone into the new company</label>' : '') +
           serverField() + '<button class="btn wide">Create company</button></form>' + note +
           '<p class="muted center">You become the admin. Only you can add people to your company.</p><div class="center">' + (back || link('acc-login', 'Log in instead')) + '</div>';
@@ -86,7 +89,7 @@
             '<button class="btn sm ghost" data-act="team-access" data-id="' + esc(m.id) + '">Access</button>' +
             (self ? '' : '<button class="btn sm ghost" data-act="team-pin" data-id="' + esc(m.id) + '">Reset PIN</button><button class="btn sm ghost danger" data-act="team-remove" data-id="' + esc(m.id) + '">Remove</button><button class="btn sm ghost" data-act="team-block" data-id="' + esc(m.id) + '">' + (m.blocked ? 'Unblock' : 'Block') + '</button>') + '</div></div>';
         }).join('') + '</div>' +
-        '<div class="card"><h3>Add a person</h3><form data-submit="member">' + field('name', 'Name', 'placeholder="e.g. Ahmed Hassan"') + mobileField() + field('email', 'E-mail', 'type="email" autocapitalize="off"') +
+        '<div class="card"><h3>Add a person</h3><form data-submit="member">' + field('name', 'Name', 'placeholder="e.g. Ahmed Hassan"') + mobileField() + field('email', 'E-mail', 'type="email" autocapitalize="off"') + otpBlock() +
         '<div class="two"><div>' + pinField('pin', 'PIN (6 digits)') + suggest + '</div><div><label>Role</label><select name="role"><option value="member">Staff</option><option value="admin">Admin</option></select></div></div>' +
         '<label>Start with</label><select name="preset">' + opts(Object.keys(S.PRESETS).map((k) => ({ v: k, t: S.PRESETS[k].label })), 'field') + '</select>' +
         '<p class="muted">You can fine-tune every permission afterwards under Access. This needs internet.</p><button class="btn">Add person</button></form></div>';
@@ -108,6 +111,16 @@
       'acc-open': () => go('welcome'),
       'acc-login': () => go('login'),
       'acc-signup': () => go('signup'),
+      'otp-send': (el) => {
+        const f = el.closest('form'), val = (n) => ((f.querySelector('[name="' + n + '"]') || {}).value || '').trim(), msg = f.querySelector('.otp-msg');
+        if (!val('mobile')) return toast('Type the mobile number first.', true);
+        el.disabled = true; msg.textContent = 'Sending…';
+        Live.otpSend(val('server'), val('mobile')).then((r) => {
+          if (r && r.required === false) { f.querySelector('.otpbox').hidden = true; return; } /* this server does not use codes */
+          msg.textContent = 'The code was sent to ' + val('mobile') + '. It is valid for 10 minutes.';
+          setTimeout(() => { el.disabled = false; el.textContent = 'Send the code again'; }, 30000);
+        }).catch((e) => { msg.textContent = e.message; el.disabled = false; });
+      },
       'acc-back': () => { mode = ''; if (S.signedIn()) { h.hideLock(); render(); } else h.showLock(); },
       'acc-local': () => { st().localOnly = true; S.saveQuiet(); mode = ''; h.showLock(); },
       'acc-relogin': () => { S.signOut(); go('login'); },
@@ -135,7 +148,7 @@
         if (!/^\d{6}$/.test(d.pin)) return say('The PIN must be 6 digits.');
         if (d.pin !== d.pin2) return say('The two PINs do not match.');
         if (!acc() && hasWork() && !d.carry && !confirm('The records now on this phone will be removed, because the new company starts empty. Continue without copying them?')) return;
-        return run('Creating your company…', async () => finished(await Live.signup(d.server, { company: d.company, name: d.name, mobile: d.mobile, email: d.email, pin: d.pin }, !!d.carry)));
+        return run('Creating your company…', async () => finished(await Live.signup(d.server, { company: d.company, name: d.name, mobile: d.mobile, email: d.email, pin: d.pin, otp: d.otp }, !!d.carry)));
       }
     };
 
@@ -144,7 +157,7 @@
       submits: {
         member: async (f) => {
           const d = fd(f);
-          const r = await Live.addUser({ name: d.name, mobile: d.mobile, email: d.email, pin: d.pin, role: d.role, perm: permsOf((S.PRESETS[d.preset] || S.PRESETS.field).perm) });
+          const r = await Live.addUser({ name: d.name, mobile: d.mobile, email: d.email, otp: d.otp, pin: d.pin, role: d.role, perm: permsOf((S.PRESETS[d.preset] || S.PRESETS.field).perm) });
           render(); shareDialog(r.user, d.pin, 'Person added');
         },
         access: async (f) => { const data = new FormData(f); await Live.updateUser(f.dataset.id, { role: data.get('role') || 'member', perm: permsOf(data.getAll('perm')) }); closeModal(); render(); toast('Access saved.'); },

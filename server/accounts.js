@@ -2,7 +2,8 @@
   Company accounts: anyone can create a company and becomes its admin; only an admin adds people.
   People log in with mobile number + 6-digit PIN. Every company's data is kept apart by the "org" id,
   which always comes from the signed-in device on the server, never from what a phone sends.
-  Mobile numbers and e-mail addresses are NOT verified by a code yet.
+  When an SMS service is set up (see sms.js), a mobile number must be confirmed with a 6-digit code before a company or a person is created.
+  E-mail addresses are not verified.
 */
 'use strict';
 const crypto = require('node:crypto');
@@ -42,7 +43,8 @@ const permOf = (p) => { const o = {}; PERMS.forEach((k) => { if (p && p[k]) o[k]
 const publicUser = (u) => ({ id: u.id, name: u.name, mobile: u.mobile, email: u.email, role: u.role, perm: u.perm, blocked: u.blocked });
 const teamDoc = (u) => Object.assign(publicUser(u), { account: true });
 
-module.exports = function accounts({ store, send, readBody, limited, sha, rid }) {
+module.exports = function accounts({ store, send, readBody, limited, sha, rid, sms }) {
+  sms = sms || { enabled: false };
   async function startDevice(tx, u, company, name) {
     const token = rid(24), id = rid(8), role = u.role === 'admin' ? 'admin' : 'device';
     await tx.insertDevice({ org: u.org, userId: u.id, id, name: String(name || u.name).slice(0, 60), kind: 'app', role, tokenHash: sha(token) });
@@ -70,10 +72,51 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid })
     });
   }
 
+
+  /* ---- confirming a mobile number with a code sent by SMS (only when an SMS service is set up) ---- */
+  const OTP_TTL = 10 * 60 * 1000, OTP_TRIES = 5, OTP_SENDS_PER_HOUR = 3, OTP_DAILY_CAP = Number(process.env.OTP_DAILY_CAP) || 300;
+  const codeHash = (code, salt) => crypto.scryptSync(String(code), salt, 32).toString('hex');
+  async function otpSend(req, res, ip) {
+    const b = await readBody(req), mobile = mobileOf(b.mobile);
+    if (!sms.enabled) return send(res, 200, { ok: true, required: false });
+    if (limited('otp:' + ip, 10)) throw bad('Too many tries. Wait a minute.', 429);
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0'), salt = rid(8);
+    await store.transaction(async (tx) => {
+      const t = Date.now(), day = 'otpday:' + new Date(t).toISOString().slice(0, 10), key = 'otpsend:' + mobile;
+      const d = (await tx.getThrottle(day)) || { n: 0 };
+      if (d.n >= OTP_DAILY_CAP) throw bad('Codes cannot be sent right now. Try again tomorrow.', 429);
+      const s = (await tx.getThrottle(key)) || emptyCount();
+      s.at = s.at.filter((x) => t - x < 60 * 60 * 1000);
+      if (s.at.length >= OTP_SENDS_PER_HOUR) throw bad('A code was already sent to this number. Wait a while before asking again.', 429);
+      if (s.at.length && t - s.at[s.at.length - 1] < 30 * 1000) throw bad('Wait 30 seconds before asking for another code.', 429);
+      s.at.push(t); d.n++;
+      await tx.setThrottle(day, d); await tx.setThrottle(key, s);
+      await tx.setThrottle('otp:' + mobile, { salt, h: codeHash(code, salt), exp: t + OTP_TTL, tries: 0 });
+    });
+    try { await sms.send(mobile, 'LedgerFlow code: ' + code + '. It is valid for 10 minutes. Do not share it with anyone who did not ask you to join.'); }
+    catch (e) { console.error('SMS failed:', e.message); throw bad('The code could not be sent. Check the number and try again.', 502); }
+    return send(res, 200, { ok: true, required: true, sent: true });
+  }
+  async function otpCheck(mobile, code) { /* throws unless the code is right; a wrong guess counts, 5 wrong guesses cancel the code */
+    if (!sms.enabled) return;
+    const c = String(code || '').trim();
+    if (!/^\d{6}$/.test(c)) throw bad('Enter the 6-digit code that was sent by SMS to this mobile number.');
+    const verdict = await store.transaction(async (tx) => {
+      const k = 'otp:' + mobile, o = await tx.getThrottle(k);
+      if (!o || o.exp < Date.now() || o.tries >= OTP_TRIES) return 'old';
+      if (equal(codeHash(c, o.salt), o.h)) return 'ok';
+      o.tries++; await tx.setThrottle(k, o); return 'wrong';
+    });
+    if (verdict === 'old') throw bad('That code has expired. Ask for a new code.');
+    if (verdict === 'wrong') throw bad('That code is wrong.');
+  }
+  async function otpDone(mobile) { if (sms.enabled) await store.transaction(async (tx) => { await tx.setThrottle('otp:' + mobile, { salt: '', h: '', exp: 0, tries: OTP_TRIES }); }); }
+
   async function signup(req, res) {
     const b = await readBody(req);
     const company = text(b.company, 'Company name'), name = text(b.name, 'Your name');
     const mobile = mobileOf(b.mobile), email = emailOf(b.email), pin = pinOf(b.pin);
+    await otpCheck(mobile, b.otp);
     const org = { id: 'co_' + rid(8), name: company, pinSalt: rid(16) };
     const u = { id: 'u_' + rid(8), org: org.id, name, mobile, email, role: 'admin', perm: {}, blocked: false, pinKey: pinKey(pin, org.pinSalt) };
     const out = await store.transaction(async (tx) => {
@@ -84,6 +127,7 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid })
       await co.putDoc('settings', 'main', { id: 'main', company, currency: 'SAR', invoicePrefix: 'INV-', billPrefix: 'BILL-', assignNew: 'creator' }, 'server', false);
       return startDevice(tx, u, company, b.deviceName);
     });
+    await otpDone(mobile);
     return send(res, 200, out);
   }
 
@@ -116,6 +160,7 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid })
   async function addUser(req, res, dev) {
     const b = await readBody(req);
     const name = text(b.name, 'Name'), mobile = mobileOf(b.mobile), email = emailOf(b.email), pin = pinOf(b.pin);
+    await otpCheck(mobile, b.otp);
     const o = await store.getOrg(dev.org), key = pinKey(pin, o.pinSalt);
     const role = b.role === 'admin' ? 'admin' : 'member';
     const u = { id: 'u_' + rid(8), org: dev.org, name, mobile, email, role, perm: role === 'admin' ? {} : permOf(b.perm), blocked: false, pinKey: key };
@@ -127,6 +172,7 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid })
       await co.putDoc('team', u.id, teamDoc(u), dev.id, false);
       await co.logEvent(dev.id, 'Added ' + name);
     });
+    await otpDone(mobile);
     return send(res, 200, { user: publicUser(u) });
   }
 
@@ -190,9 +236,9 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid })
   return {
     /* routes that need no sign-in */
     async open(route, req, res, ip) {
-      if (route !== 'POST /api/signup' && route !== 'POST /api/login') return false;
+      if (route !== 'POST /api/signup' && route !== 'POST /api/login' && route !== 'POST /api/otp/send') return false;
       if (limited('account:' + ip, Number(process.env.ACCOUNT_IP_LIMIT) || 30)) { /* a whole office may share one address; guessing is stopped per mobile number below */ send(res, 429, { error: 'Too many tries. Wait a minute.' }); return true; }
-      await (route === 'POST /api/signup' ? signup(req, res) : login(req, res));
+      await (route === 'POST /api/signup' ? signup(req, res) : route === 'POST /api/otp/send' ? otpSend(req, res, ip) : login(req, res));
       return true;
     },
     /* routes for a signed-in device */

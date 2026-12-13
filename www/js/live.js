@@ -239,6 +239,11 @@
     const r = await api('POST', '/api/login', Object.assign({ deviceName: deviceName() }, data), { base: p.base, noAuth: true });
     return r.choose ? r : enter(p, r, data.pin, false, confirmReplace);
   }
+  /* asks the server to SMS a 6-digit code to a mobile number; url is empty when this phone is already connected */
+  async function otpSend(url, mobile) {
+    const base = String(url || '').trim() ? (await accountServer(url)).base : L().serverUrl;
+    return api('POST', '/api/otp/send', { mobile }, { base, noAuth: true });
+  }
   async function changePin(current, pin) { await api('POST', '/api/me/pin', { current, pin }); S.setLocalPin(pin); }
   async function addUser(d) { const r = await api('POST', '/api/users', d); await sync(); return r; }
   async function removeUser(id) { const r = await api('DELETE', '/api/users/' + id); await sync(); return r; }
@@ -263,7 +268,7 @@
   }
 
   window.Live = {
-    signup, login, logout, changePin, addUser, updateUser, removeUser,
+    signup, login, logout, changePin, addUser, updateUser, removeUser, otpSend,
     start, touch, sync, probe, connect, disconnect, loadAdmin, hasLocalData, pendingCount,
     onChange: (f) => listeners.push(f),
     cached: () => adminCache,

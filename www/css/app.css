@@ -140,3 +140,4 @@ input,select,textarea{font-size:16px} /* 16px stops iPhone zooming into a field 
 
 .attach{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 8px}.attach .btn{flex:1 1 calc(50% - 8px);display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;cursor:pointer;text-decoration:none}.attach .wa{color:#128c7e;border-color:#128c7e}
 .btn.danger{color:#b91c1c;border-color:#b91c1c}
+.otpbox{margin:6px 0}.otpbox[hidden]{display:none}.otpbox .muted{margin:6px 0}
