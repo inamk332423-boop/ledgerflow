@@ -66,6 +66,11 @@ cd android && gradlew.bat assembleDebug
 
 The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Preview in a browser with `npm run serve`. The standalone app stores data on the device (backup/restore is under More → Settings); the Live Sync server is not included.
 
+## Which server the app uses
+
+- **Android app (APK) and the live website:** only the live server, `https://ledgerapi.mypaperlessoffice.org`. The address is fixed and cannot be changed in the app, and the APK does not allow plain `http`.
+- **Development:** run `npm run server`, then open `http://localhost:8787` (or `http://<your computer's address>:8787` from a phone on the same Wi-Fi). When the app is opened from `localhost` or a private network address it talks to the server that served it, so nothing needs to be typed in.
+
 ## Live Sync (phones, server and desktop software)
 
 The app can share data between phones and with your desktop accounting software. See [docs/LIVE-SYNC.md](docs/LIVE-SYNC.md) for the step-by-step setup.

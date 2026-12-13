@@ -270,7 +270,7 @@
   function liveConnectCard() {
     const l = st().live;
     return '<div class="card"><h3>Connect to your server</h3><p class="muted">Live Sync keeps every phone and your office computer on the same data. Ask your administrator for the server address and a code. The very first device uses the setup code the server prints when it starts.</p>' +
-      '<label>Server address</label><input id="live-url" placeholder="https://your-server.example.com" value="' + esc(l.serverUrl) + '" autocapitalize="off" autocorrect="off">' +
+      '<label>Server address</label><input id="live-url" placeholder="https://your-server.example.com" value="' + esc(l.serverUrl) + '" autocapitalize="off" autocorrect="off"' + (S.lockedServer ? ' readonly' : '') + '>' +
       '<label>This device\'s name</label><input id="live-name" value="' + esc(l.deviceName || 'My phone') + '">' +
       '<label>Setup or pairing code</label><input id="live-code" placeholder="XXXX-XXXX" autocapitalize="characters" autocomplete="off">' +
       '<div class="btnrow"><button class="btn" data-act="live-connect">Connect</button></div><p class="muted" id="live-msg"></p></div>';

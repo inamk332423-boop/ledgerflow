@@ -42,7 +42,16 @@
     return a && a !== 'creator' && state.team.some((t) => t.id === a) ? a : state.me;
   }
 
-  const DEFAULT_SERVER = 'https://ledgerapi.mypaperlessoffice.org';
+  /* Which server the app talks to:
+     - the Android app (APK) and the live website: only the live server, and the address cannot be changed
+     - development: when the app is opened from this computer or a private network address (localhost, 192.168.x.x ...),
+       it talks to the server that served it, so `npm run server` just works */
+  const PROD_SERVER = 'https://ledgerapi.mypaperlessoffice.org';
+  const HOST = typeof location !== 'undefined' ? location.hostname : '';
+  const IS_APK = !!(typeof window !== 'undefined' && window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  const IS_DEV = !IS_APK && /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/.test(HOST);
+  const DEFAULT_SERVER = IS_DEV ? location.origin : PROD_SERVER;
+  const LOCKED_SERVER = IS_APK ? PROD_SERVER : '';
   const LIVE_DEFAULTS = () => ({ serverUrl: DEFAULT_SERVER, token: '', serverId: '', deviceId: '', deviceName: '', role: '', kind: '', account: null, cursor: 0, rev: {}, sig: {}, lastSync: '', lastError: '', rejected: [] });
   function nextReceiptNo() {
     let max = state.payments.length;
@@ -80,6 +89,7 @@
     });
     if (!state.team.some((t) => t.id === state.me)) state.me = state.team[0].id;
     state.live = Object.assign(LIVE_DEFAULTS(), state.live);
+    if (LOCKED_SERVER) state.live.serverUrl = LOCKED_SERVER; /* the APK only ever talks to the live server */
   }
   migrate();
   let session = null;
@@ -482,5 +492,6 @@
     },
   };
 
+  S.lockedServer = LOCKED_SERVER; S.isDevServer = IS_DEV;
   window.S = S;
 })();
