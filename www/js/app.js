@@ -407,10 +407,10 @@
         <div class="two"><div><label>Method</label><select name="method" id="pay-method">${opts([{ v: 'Cash', t: 'Cash' }, { v: 'Bank', t: 'Bank' }])}</select></div><div><label>Note</label><input name="note"></div></div>
         <div id="bank-box" hidden>
           <label>Bank reference / transaction no. (optional)</label><input name="ref" placeholder="e.g. TRX-48213">
-          <label>Payment slip (optional)</label>
-          <input type="file" id="slip-file" name="slipfile" accept="*/*">
-          <p class="muted" id="slip-info">Attach any file: a photo, PDF, WhatsApp file or document. It is kept as a PDF where possible. You can skip this.</p>
         </div>
+        <label>Payment slip (optional)</label>
+        <input type="file" id="slip-file" name="slipfile" accept="*/*">
+        <p class="muted" id="slip-info">Attach the client's slip from the gallery, Files or WhatsApp. It is kept as a PDF where possible. You can skip this.</p>
         <button class="btn">Save payment</button></form>` : ''}
       <div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>`);
   }
@@ -1046,7 +1046,7 @@
         toast(e.status === 'pending' ? 'Sent to the admin for approval.' : 'Expense saved.');
       } finally { if (btn) btn.disabled = false; }
     },
-    payment: (f) => { const d = fd(f); delete d.slipfile; if (d.method === 'Bank' && slip) { d.slip = slip.data; d.slipName = slip.name; } const p = S.addPayment(f.dataset.kind, f.dataset.id, d); resetSlip(); render(); receipt(p.id); toast('Payment recorded.'); }
+    payment: (f) => { const d = fd(f); delete d.slipfile; if (slip) { d.slip = slip.data; d.slipName = slip.name; } const p = S.addPayment(f.dataset.kind, f.dataset.id, d); resetSlip(); render(); receipt(p.id); toast('Payment recorded.'); }
   };
 
   document.addEventListener('keydown', (e) => {
@@ -1078,7 +1078,7 @@
     if (e.target.id === 'acc-preset' && e.target.value) { const set = S.PRESETS[e.target.value].perm; document.querySelectorAll('#acc-perms input').forEach((i) => { i.checked = set.includes(i.value); }); }
     if (e.target.dataset && e.target.dataset.assignId) { guard(() => { S.assign(e.target.dataset.assignKind, e.target.dataset.assignId, e.target.value); toast('Assigned.'); }); }
     if (e.target.id === 'assign-new') { st().settings.assignNew = e.target.value; S.save(); toast('Saved.'); }
-    if (e.target.id === 'pay-method') { const bank = e.target.value === 'Bank'; $('#bank-box').hidden = !bank; if (!bank) { resetSlip(); $('#slip-file').value = ''; $('#slip-info').textContent = 'Attach any file: a photo, PDF, WhatsApp file or document. It is kept as a PDF where possible. You can skip this.'; } }
+    if (e.target.id === 'pay-method') { $('#bank-box').hidden = e.target.value !== 'Bank'; }
     if (e.target.id === 'exp-file' || e.target.id === 'exp-cam') { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
     if (e.target.id === 'rec-file') { if (e.target.files[0]) onRecordFile(e.target.files[0]); else recAtt = null; }
     if (e.target.id === 'slip-file') { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
@@ -1152,10 +1152,16 @@
   function offerShared() {
     modal('<h3>' + shared.length + ' file' + (shared.length > 1 ? 's' : '') + ' received</h3><p class="muted">' + shared.map((f) => esc(f.name)).join('<br>') + '</p>' +
       '<p>What do you want to do with ' + (shared.length > 1 ? 'the first file' : 'it') + '?</p>' +
-      '<div class="btnrow"><button class="btn" data-act="shared-expense">Add as an expense</button><button class="btn" data-act="shared-receivable">New receivable</button><button class="btn" data-act="shared-payable">New payable</button><button class="btn ghost" data-act="shared-pdf">Save as PDF</button></div>' +
+      '<div class="btnrow"><button class="btn" data-act="shared-expense">Add as an expense</button><button class="btn" data-act="shared-slip">Payment slip</button><button class="btn" data-act="shared-receivable">New receivable</button><button class="btn" data-act="shared-payable">New payable</button><button class="btn ghost" data-act="shared-pdf">Save as PDF</button></div>' +
       '<div class="btnrow"><button class="btn ghost" data-act="close">Cancel</button></div>');
   }
   actions['shared-expense'] = () => { const f = shared[0]; expenseForm(); if (f) onInvoice(f); };
+  actions['shared-slip'] = () => {
+    const rows = [];
+    ['receivables', 'payables'].forEach((kind) => S.visible(kind).filter((r) => S.pendingOf(kind, r) > 0).forEach((r) => rows.push('<div class="row tap" data-act="shared-slip-pick" data-kind="' + kind + '" data-id="' + r.id + '"><div><b>' + esc(S.contactName(r.contactId)) + '</b><small>' + esc(r.doc) + ' · ' + (kind === 'receivables' ? 'receivable' : 'payable') + '</small></div><b>' + money(S.pendingOf(kind, r)) + '</b></div>')));
+    modal('<h3>Attach slip to which record?</h3>' + (rows.length ? rows.join('') : '<p class="muted">No open receivables or payables.</p>') + '<div class="btnrow"><button class="btn ghost" data-act="close">Cancel</button></div>');
+  };
+  actions['shared-slip-pick'] = (el) => { const f = shared[0]; recordDetail(el.dataset.kind, el.dataset.id); if (f && $('#slip-file')) onSlip(f); };
   actions['shared-receivable'] = () => { const f = shared[0]; recordForm('receivables'); if (f) onRecordFile(f); };
   actions['shared-payable'] = () => { const f = shared[0]; recordForm('payables'); if (f) onRecordFile(f); };
   actions['shared-pdf'] = () => {

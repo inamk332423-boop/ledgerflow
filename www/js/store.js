@@ -226,12 +226,10 @@
       const pend = S.pendingOf(kind, rec);
       if (amount > pend) throw new Error('Amount is more than the pending balance (' + S.moneyText(pend) + ').');
       const p = { id: uid(), kind, recordId, contactId: rec.contactId, amount, date: d.date || today(), method: d.method || 'Cash', note: d.note || '', no: nextReceiptNo(), by: state.me };
-      if (p.method === 'Bank') {
-        p.ref = (d.ref || '').trim();
-        if (d.slip) {
-          if (String(d.slip).length > 2100000) throw new Error('That slip file is too large (limit 1.5 MB).');
-          p.slip = d.slip; p.slipName = d.slipName || 'slip';
-        }
+      if (p.method === 'Bank') p.ref = (d.ref || '').trim();
+      if (d.slip) { /* a slip can come with any method: a client may send one with a cash or transfer payment */
+        if (String(d.slip).length > 2100000) throw new Error('That slip file is too large (limit 1.5 MB).');
+        p.slip = d.slip; p.slipName = d.slipName || 'slip';
       }
       state.payments.push(p);
       log('Payment ' + p.no + ' ' + S.moneyText(amount) + ' against ' + rec.doc);
