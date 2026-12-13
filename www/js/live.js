@@ -241,6 +241,7 @@
   }
   async function changePin(current, pin) { await api('POST', '/api/me/pin', { current, pin }); S.setLocalPin(pin); }
   async function addUser(d) { const r = await api('POST', '/api/users', d); await sync(); return r; }
+  async function removeUser(id) { const r = await api('DELETE', '/api/users/' + id); await sync(); return r; }
   async function updateUser(id, d) { const r = await api('POST', '/api/users/' + id, d); await sync(); return r; }
   async function logout() {
     await sync();
@@ -262,7 +263,7 @@
   }
 
   window.Live = {
-    signup, login, logout, changePin, addUser, updateUser,
+    signup, login, logout, changePin, addUser, updateUser, removeUser,
     start, touch, sync, probe, connect, disconnect, loadAdmin, hasLocalData, pendingCount,
     onChange: (f) => listeners.push(f),
     cached: () => adminCache,

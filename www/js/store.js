@@ -342,6 +342,19 @@
       if (flag && m.role === 'admin' && activeAdmins().filter((a) => a.id !== id).length === 0) throw new Error('There must be at least one active admin.');
       m.blocked = !!flag; log((flag ? 'Blocked ' : 'Unblocked ') + m.name); save();
     },
+    /* Takes a person off the team. Records that were theirs go back to the admin; their old entries keep showing as "(removed)". */
+    removeMember(id) {
+      if (!S.isAdmin()) throw new Error('Only an admin can remove people.');
+      const m = state.team.find((t) => t.id === id); if (!m) throw new Error('Person not found.');
+      if (id === state.me) throw new Error('You cannot remove yourself.');
+      if (m.role === 'admin' && !m.blocked && activeAdmins().filter((a) => a.id !== id).length === 0) throw new Error('There must be at least one active admin.');
+      S.reassignFrom(id);
+      state.team = state.team.filter((t) => t.id !== id); log('Removed ' + m.name); save();
+    },
+    reassignFrom(id) {
+      ['receivables', 'payables'].forEach((k) => state[k].forEach((r) => { if (r.assignee === id) r.assignee = state.me; if (r.follow && r.follow.to === id) delete r.follow; }));
+      save();
+    },
     /* ---- follow-up jobs: the admin asks a team member to chase a client for payment ---- */
     assignFollowUp(id, memberId, due, note) {
       if (!S.isAdmin()) throw new Error('Only an admin can assign follow-ups.');

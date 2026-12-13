@@ -156,6 +156,20 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid })
     return send(res, 200, { user: publicUser(out) });
   }
 
+  async function removeUser(req, res, dev, id) {
+    await store.transaction(async (tx) => {
+      const co = tx.org(dev.org), all = await co.listUsers(), u = all.find((x) => x.id === id);
+      if (!u) throw bad('Person not found.', 404); /* people of other companies are never found here */
+      if (id === dev.userId) throw bad('You cannot remove yourself.');
+      if (!all.some((x) => x.id !== id && x.role === 'admin' && !x.blocked)) throw bad('There must be at least one active admin.');
+      await tx.revokeUserDevices(id, '');
+      await tx.deleteUser(id);
+      await co.putDoc('team', id, teamDoc(u), dev.id, true);
+      await co.logEvent(dev.id, 'Removed ' + u.name);
+    });
+    return send(res, 200, { ok: true });
+  }
+
   async function changeOwnPin(req, res, dev) {
     const b = await readBody(req);
     const o = await store.getOrg(dev.org), u = await store.getUser(dev.userId), key = 'pin:' + u.id;
@@ -192,6 +206,7 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid })
       if (route === 'GET /api/users') send(res, 200, { users: (await store.org(dev.org).listUsers()).map(publicUser) });
       else if (route === 'POST /api/users') await addUser(req, res, dev);
       else if (req.method === 'POST' && m) await changeUser(req, res, dev, m[1]);
+      else if (req.method === 'DELETE' && m) await removeUser(req, res, dev, m[1]);
       else send(res, 404, { error: 'Unknown request.' });
       return true;
     }

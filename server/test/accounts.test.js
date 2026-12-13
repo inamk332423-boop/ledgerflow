@@ -107,6 +107,15 @@ const change = (coll, data, extra) => Object.assign({ coll, id: data.id, baseRev
     r = await call('POST', '/api/me/pin', s2, { current: '374859', pin: '590817' }); ok(r.status === 200, 'staff change their own PIN', r);
     r = await call('POST', '/api/logout', s2); r = await call('GET', '/api/state', s2); ok(r.status === 401, 'logging out ends the session', r);
 
+    r = await call('POST', '/api/login', null, { mobile: '0503333333', pin: '590817' }); const s3 = r.body.token;
+    r = await call('DELETE', '/api/users/' + aId, a); ok(r.status === 400, 'the admin cannot remove themself', r);
+    r = await call('DELETE', '/api/users/' + bId, a); ok(r.status === 404, 'an admin cannot remove people of another company', r);
+    r = await call('DELETE', '/api/users/' + samiId, s3); ok(r.status === 403, 'staff cannot remove anyone', r);
+    r = await call('DELETE', '/api/users/' + samiId, a); ok(r.status === 200, 'the admin removes a person', r);
+    r = await call('GET', '/api/state', s3); ok(r.status === 401, 'a removed person\'s phone is shut out', r);
+    r = await call('POST', '/api/login', null, { mobile: '0503333333', pin: '590817' }); ok(r.status === 401, 'and cannot log in again', r);
+    r = await call('GET', '/api/users', a); ok(!r.body.users.some((u) => u.id === samiId), 'they are gone from the team list', r);
+    r = await call('GET', '/api/users', b); ok(r.status === 200 && r.body.users.length >= 1, 'the other company is untouched', r);
     await fresh();
     console.log('one number in two companies, and guessing');
     r = await call('POST', '/api/users', b, { name: 'Aisha B', mobile: '0501111111', email: 'a@alpha.test', pin: '482914' }); ok(r.status === 200, 'a number can work for two companies', r);

@@ -567,7 +567,7 @@
         return '<div class="row"><div><b>' + esc(m.name) + (self ? ' (you)' : '') + '</b><small>' + (m.role === 'admin' ? 'Admin · full access' : 'Staff · ' + permCount(m) + ' permissions') + '</small>' + status + '</div><div class="mini col">' +
           '<button class="btn sm ghost" data-act="team-access" data-id="' + m.id + '">Access</button>' +
           '<button class="btn sm ghost" data-act="team-pin" data-id="' + m.id + '">' + (m.pinHash ? 'Reset PIN' : 'Set PIN') + '</button>' +
-          (self ? '' : '<button class="btn sm ghost" data-act="team-block" data-id="' + m.id + '">' + (m.blocked ? 'Unblock' : 'Block') + '</button>') + '</div></div>';
+          (self ? '' : '<button class="btn sm ghost" data-act="team-block" data-id="' + m.id + '">' + (m.blocked ? 'Unblock' : 'Block') + '</button><button class="btn sm ghost danger" data-act="team-remove" data-id="' + m.id + '">Remove</button>') + '</div></div>';
       }).join('') + '</div>' +
       '<div class="card"><h3>Add a team member</h3><form data-submit="member"><label>Name</label><input name="name" placeholder="e.g. Ahmed Hassan">' +
       '<div class="two"><div>' + PIN_INPUT('pin', 'PIN (4 to 6 digits, different for each person)') + FREE_PIN + '</div><div><label>Role</label><select name="role"><option value="member">Staff</option><option value="admin">Admin</option></select></div></div>' +
@@ -948,6 +948,11 @@
     'toggle-paid': () => { views._paid = !views._paid; render(true); },
     'team-access': (el) => accessDialog(el.dataset.id),
     'team-pin': (el) => pinDialog(el.dataset.id),
+    'team-remove': (el) => {
+      const m = st().team.find((t) => t.id === el.dataset.id); if (!m) return;
+      if (!confirm('Remove ' + m.name + ' from your team? They can no longer sign in. Their old entries stay in your records.')) return;
+      S.removeMember(m.id); render(); toast(m.name + ' was removed.');
+    },
     'team-block': (el) => {
       const m = st().team.find((x) => x.id === el.dataset.id); if (!m) return;
       if (!m.blocked && !confirm('Block ' + m.name + '? They will not be able to sign in.')) return;

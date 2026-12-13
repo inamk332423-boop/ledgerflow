@@ -84,7 +84,7 @@
           return '<div class="row"><div><b>' + esc(m.name) + (self ? ' (you)' : '') + '</b><small>' + (m.mobile ? '+' + esc(m.mobile) + ' · ' : '') + (m.role === 'admin' ? 'Admin' : 'Staff · ' + Object.keys(m.perm || {}).length + ' permissions') + '</small>' +
             (m.blocked ? '<span class="chip rejected">Blocked</span>' : '<span class="chip approved">Active</span>') + '</div><div class="mini col">' +
             '<button class="btn sm ghost" data-act="team-access" data-id="' + esc(m.id) + '">Access</button>' +
-            (self ? '' : '<button class="btn sm ghost" data-act="team-pin" data-id="' + esc(m.id) + '">Reset PIN</button><button class="btn sm ghost" data-act="team-block" data-id="' + esc(m.id) + '">' + (m.blocked ? 'Unblock' : 'Block') + '</button>') + '</div></div>';
+            (self ? '' : '<button class="btn sm ghost" data-act="team-pin" data-id="' + esc(m.id) + '">Reset PIN</button><button class="btn sm ghost danger" data-act="team-remove" data-id="' + esc(m.id) + '">Remove</button><button class="btn sm ghost" data-act="team-block" data-id="' + esc(m.id) + '">' + (m.blocked ? 'Unblock' : 'Block') + '</button>') + '</div></div>';
         }).join('') + '</div>' +
         '<div class="card"><h3>Add a person</h3><form data-submit="member">' + field('name', 'Name', 'placeholder="e.g. Ahmed Hassan"') + mobileField() + field('email', 'E-mail', 'type="email" autocapitalize="off"') +
         '<div class="two"><div>' + pinField('pin', 'PIN (6 digits)') + suggest + '</div><div><label>Role</label><select name="role"><option value="member">Staff</option><option value="admin">Admin</option></select></div></div>' +
@@ -162,6 +162,11 @@
           const block = !m.blocked;
           if (block && !confirm('Block ' + m.name + '? They are logged out and cannot log in.')) return;
           Live.updateUser(m.id, { blocked: block }).then(() => { render(); toast(m.name + (block ? ' is blocked.' : ' is unblocked.')); }).catch((e) => toast(e.message, true));
+        },
+        'team-remove': (el) => {
+          const m = st().team.find((x) => x.id === el.dataset.id); if (!m) return;
+          if (!confirm('Remove ' + m.name + ' from your team? They are logged out and can no longer log in. Their old entries stay in your records.')) return;
+          Live.removeUser(m.id).then(() => { S.reassignFrom(m.id); S.saveQuiet(); render(); toast(m.name + ' was removed.'); }).catch((e) => toast(e.message, true));
         },
         'free-pin': (el) => { const f = el.closest('form'), i = f && f.querySelector('[name="pin"]'); if (!i) return; i.type = 'text'; i.value = randomPin(); }
       }

@@ -87,6 +87,7 @@ module.exports = function mongoStore({ driver, uri, dbName }) {
       async getUser(id) { return user(await col('users').findOne({ _id: id }, opt())); },
       async usersByMobile(mobile) { return (await col('users').find({ mobile }, opt()).sort({ created: 1 }).toArray()).map(user); },
       async updateUser(u) { await col('users').updateOne({ _id: u.id }, { $set: { name: u.name, email: u.email, role: u.role, perm: u.perm || {}, blocked: !!u.blocked, pinKey: u.pinKey } }, opt()); },
+      async deleteUser(id) { await col('users').deleteOne({ _id: id }, opt()); },
       async revokeUserDevices(userId, exceptId) { await col('devices').updateMany({ userId, _id: { $ne: exceptId || '' } }, { $set: { revoked: true } }, opt()); },
       async getThrottle(k) { const r = await col('throttle').findOne({ _id: k }, opt()); return r ? r.v : null; },
       async setThrottle(k, v) { await col('throttle').updateOne({ _id: k }, { $set: { v } }, { upsert: true, ...opt() }); },

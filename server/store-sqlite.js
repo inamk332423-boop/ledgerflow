@@ -93,6 +93,7 @@ module.exports = function sqliteStore({ dataDir }) {
     async getUser(id) { return user(q('SELECT * FROM users WHERE id=?').get(id)); },
     async usersByMobile(mobile) { return q('SELECT * FROM users WHERE mobile=? ORDER BY created').all(mobile).map(user); },
     async updateUser(u) { q('UPDATE users SET name=?, email=?, role=?, perm=?, blocked=?, pin_key=? WHERE id=?').run(u.name, u.email, u.role, JSON.stringify(u.perm || {}), u.blocked ? 1 : 0, u.pinKey, u.id); },
+    async deleteUser(id) { q('DELETE FROM users WHERE id=?').run(id); },
     async revokeUserDevices(userId, exceptId) { q('UPDATE devices SET revoked=1 WHERE user_id=? AND id<>?').run(userId, exceptId || ''); },
     async getThrottle(k) { const r = q('SELECT v FROM throttle WHERE k=?').get(k); return r ? JSON.parse(r.v) : null; },
     async setThrottle(k, v) { q('INSERT INTO throttle(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, JSON.stringify(v)); },
