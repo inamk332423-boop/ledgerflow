@@ -42,7 +42,7 @@
     return a && a !== 'creator' && state.team.some((t) => t.id === a) ? a : state.me;
   }
 
-  const DEFAULT_SERVER = 'http://144.91.108.192:8787';
+  const DEFAULT_SERVER = 'https://ledgerapi.mypaperlessoffice.org';
   const LIVE_DEFAULTS = () => ({ serverUrl: DEFAULT_SERVER, token: '', serverId: '', deviceId: '', deviceName: '', role: '', kind: '', account: null, cursor: 0, rev: {}, sig: {}, lastSync: '', lastError: '', rejected: [] });
   function nextReceiptNo() {
     let max = state.payments.length;
