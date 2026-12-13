@@ -22,6 +22,7 @@ const WWW = process.env.WWW_DIR || path.join(__dirname, '..', 'www');
 const SERVE_APP = process.env.SERVE_APP !== '0' && fs.existsSync(WWW);
 const MAX_BODY = 12 * 1024 * 1024;
 const accounts = require('./accounts');
+const sms = require('./sms')();
 const COLLS = ['contacts', 'receivables', 'payables', 'payments', 'expenses', 'team', 'settings', 'categories'];
 const ADMIN_ONLY_COLLS = new Set(['team', 'settings', 'categories']);
 
@@ -128,14 +129,14 @@ async function auth(req) {
   dev.role = u.role === 'admin' ? 'admin' : 'device';
   return dev;
 }
-const account = accounts({ store, send, readBody, limited, sha, rid });
+const account = accounts({ store, send, readBody, limited, sha, rid, sms });
 
 /* ---------- API ---------- */
 async function api(req, res, url) {
   const route = req.method + ' ' + url.pathname;
   const ip = req.socket.remoteAddress || '';
 
-  if (route === 'GET /api/health') return send(res, 200, { ok: true, app: 'ledgerflow-sync', seq: await store.seqNow(), needsSetup: !(await store.adminExists()), accounts: true, serverId: await store.metaGet('server_id'), time: now() });
+  if (route === 'GET /api/health') return send(res, 200, { ok: true, app: 'ledgerflow-sync', seq: await store.seqNow(), needsSetup: !(await store.adminExists()), accounts: true, otp: sms.enabled, serverId: await store.metaGet('server_id'), time: now() });
 
   if (route === 'POST /api/setup') {
     if (limited(ip)) return send(res, 429, { error: 'Too many tries. Wait a minute.' });

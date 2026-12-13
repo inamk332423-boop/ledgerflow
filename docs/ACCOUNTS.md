@@ -27,10 +27,24 @@ node server/server.js
 
 Every record, device, conflict and history line carries a company id. The server takes that id from the signed-in device, never from what a phone sends. PINs are stored as salted scrypt hashes. After 5 wrong PINs, or 10 tries in 15 minutes, a mobile number waits 15 minutes. `node server/test/accounts.test.js` checks all of this.
 
+## Confirming mobile numbers with an SMS code (OTP)
+
+When the server has an SMS service set up, a mobile number must be confirmed before a company or a person is created: the form has **Send a code by SMS**, and the 6-digit code from the SMS goes in the box. For a new team member, the code goes to that person's phone; they read it to the admin. A code is valid for 10 minutes, works once, only for the number it was sent to, and is cancelled after 5 wrong guesses. A number can get 3 codes an hour; the server sends at most 300 a day (`OTP_DAILY_CAP`).
+
+Set these environment variables on the server (Twilio) and restart it. Keep them on the server only, never in the app:
+
+```
+TWILIO_ACCOUNT_SID=...
+TWILIO_AUTH_TOKEN=...
+TWILIO_FROM=+1...            # or TWILIO_MESSAGING_SERVICE_SID=...
+```
+
+`/api/health` then shows `"otp": true`. With none of them set, no code is asked for and everything works as before. For tests only, `SMS_DRIVER=file` and `SMS_FILE=/path` write the messages to a file instead of sending them; never use this on a live server.
+
 ## Not done yet (needed before a public release)
 
 - **https.** Over plain `http` PINs and data travel unencrypted, and iPhones and web browsers on https pages cannot connect.
-- **Verification** of mobile numbers or e-mail by a code. Anyone can type any number today.
+- **Verification of e-mail addresses** by a code. (Mobile numbers are confirmed by SMS once an SMS service is set up; see above.)
 - **Forgot-PIN for admins**, **delete account** inside the app, privacy policy (needed by both app stores).
 - **Limits on sign-ups** beyond a simple per-address rate limit.
 - Inside one company, staff phones receive all company records; the app only hides what they have no permission for.

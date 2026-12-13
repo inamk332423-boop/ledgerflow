@@ -1,7 +1,7 @@
 'use strict';
 /*
   A small pretend "mongodb" driver kept in memory, only for the automated tests (no MongoDB is needed to run them).
-  It supports just what store-mongo.js uses: findOne, find().sort().limit().toArray(), insertOne, updateOne and
+  It supports just what store-mongo.js uses: findOne, find().sort().limit().toArray(), insertOne, updateOne, deleteOne and
   findOneAndUpdate with $set / $inc / upsert, unique indexes, and withTransaction (all-or-nothing, one at a time).
   It does NOT copy MongoDB's real conflict handling, so the real thing must still be tried once on Atlas.
 */
@@ -37,6 +37,7 @@ class Collection {
     }
   }
   async dropIndex() { throw new Error('index not found'); }
+  async deleteOne(filter) { const i = this.rows.findIndex((x) => matches(x, filter)); if (i < 0) return { deletedCount: 0 }; this.rows.splice(i, 1); return { deletedCount: 1 }; }
   async updateMany(filter, update) { const hit = this.rows.filter((x) => matches(x, filter)); hit.forEach((r) => this.apply(r, update)); return { matchedCount: hit.length }; }
   async findOne(filter) { const r = this.rows.find((x) => matches(x, filter || {})); return r ? structuredClone(r) : null; }
   find(filter) {

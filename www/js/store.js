@@ -42,7 +42,7 @@
     return a && a !== 'creator' && state.team.some((t) => t.id === a) ? a : state.me;
   }
 
-  const DEFAULT_SERVER = 'http://144.91.108.192:8787';
+  const DEFAULT_SERVER = 'https://ledgerapi.mypaperlessoffice.org';
   const LIVE_DEFAULTS = () => ({ serverUrl: DEFAULT_SERVER, token: '', serverId: '', deviceId: '', deviceName: '', role: '', kind: '', account: null, cursor: 0, rev: {}, sig: {}, lastSync: '', lastError: '', rejected: [] });
   function nextReceiptNo() {
     let max = state.payments.length;
@@ -194,6 +194,10 @@
       const st = state.settings;
       const doc = (d.doc || '').trim() || (isR ? st.invoicePrefix + String(st.nextInv++).padStart(4, '0') : st.billPrefix + String(st.nextBill++).padStart(4, '0'));
       const rec = { id: uid(), doc, contactId: d.contactId, total, date: d.date || today(), due: d.due || d.date || today(), note: d.note || '', assignee: d.assignee || defaultAssignee(), extId: d.extId || '' };
+      if (d.attachment) {
+        if (String(d.attachment).length > 2100000) throw new Error('That attachment is too large (limit 1.5 MB).');
+        rec.attachment = d.attachment; rec.attachmentName = d.attachmentName || 'attachment';
+      }
       state[kind].push(rec);
       log((isR ? 'Receivable ' : 'Payable ') + doc + ' ' + S.moneyText(total) + ' for ' + S.contactName(rec.contactId));
       save();
@@ -222,12 +226,10 @@
       const pend = S.pendingOf(kind, rec);
       if (amount > pend) throw new Error('Amount is more than the pending balance (' + S.moneyText(pend) + ').');
       const p = { id: uid(), kind, recordId, contactId: rec.contactId, amount, date: d.date || today(), method: d.method || 'Cash', note: d.note || '', no: nextReceiptNo(), by: state.me };
-      if (p.method === 'Bank') {
-        p.ref = (d.ref || '').trim();
-        if (d.slip) {
-          if (String(d.slip).length > 900000) throw new Error('That slip file is too large. Use a smaller photo.');
-          p.slip = d.slip; p.slipName = d.slipName || 'slip';
-        }
+      if (p.method === 'Bank') p.ref = (d.ref || '').trim();
+      if (d.slip) { /* a slip can come with any method: a client may send one with a cash or transfer payment */
+        if (String(d.slip).length > 2100000) throw new Error('That slip file is too large (limit 1.5 MB).');
+        p.slip = d.slip; p.slipName = d.slipName || 'slip';
       }
       state.payments.push(p);
       log('Payment ' + p.no + ' ' + S.moneyText(amount) + ' against ' + rec.doc);
@@ -246,7 +248,7 @@
       if (!(amount > 0)) throw new Error('Amount must be greater than zero.');
       const e = { id: uid(), no: nextExpenseNo(), amount, category: d.category || 'Other', date: d.date || today(), note: d.note || '', ref: String(d.ref || '').trim(), by: state.me, status: S.can('approve_expenses') ? 'approved' : 'pending' };
       if (d.invoice) {
-        if (String(d.invoice).length > 900000) throw new Error('That invoice file is too large. Use a smaller photo.');
+        if (String(d.invoice).length > 2100000) throw new Error('That invoice file is too large (limit 1.5 MB).');
         e.invoice = d.invoice; e.invoiceName = d.invoiceName || 'invoice';
       }
       state.expenses.push(e);
@@ -339,6 +341,19 @@
       if (id === state.me) throw new Error('You cannot block yourself.');
       if (flag && m.role === 'admin' && activeAdmins().filter((a) => a.id !== id).length === 0) throw new Error('There must be at least one active admin.');
       m.blocked = !!flag; log((flag ? 'Blocked ' : 'Unblocked ') + m.name); save();
+    },
+    /* Takes a person off the team. Records that were theirs go back to the admin; their old entries keep showing as "(removed)". */
+    removeMember(id) {
+      if (!S.isAdmin()) throw new Error('Only an admin can remove people.');
+      const m = state.team.find((t) => t.id === id); if (!m) throw new Error('Person not found.');
+      if (id === state.me) throw new Error('You cannot remove yourself.');
+      if (m.role === 'admin' && !m.blocked && activeAdmins().filter((a) => a.id !== id).length === 0) throw new Error('There must be at least one active admin.');
+      S.reassignFrom(id);
+      state.team = state.team.filter((t) => t.id !== id); log('Removed ' + m.name); save();
+    },
+    reassignFrom(id) {
+      ['receivables', 'payables'].forEach((k) => state[k].forEach((r) => { if (r.assignee === id) r.assignee = state.me; if (r.follow && r.follow.to === id) delete r.follow; }));
+      save();
     },
     /* ---- follow-up jobs: the admin asks a team member to chase a client for payment ---- */
     assignFollowUp(id, memberId, due, note) {

@@ -194,7 +194,7 @@
         <div class="trend">${x.months.map((m) => '<div class="col"><div class="stack"><i class="y" style="height:' + Math.round((m.billed / max) * 100) + '%" title="' + L.billed + '"></i><i class="g" style="height:' + Math.round((m.settled / max) * 100) + '%" title="' + L.settled + '"></i></div><small>' + m.key.slice(5) + '</small></div>').join('')}</div>
         <p class="legend"><span class="dot y"></span>${L.billed} <span class="dot g"></span>${L.settled}</p></div>
       <div class="card"><h3>${L.pays}</h3>${x.pays.length ? x.pays.slice().sort((p, q) => q.date.localeCompare(p.date)).slice(0, 10).map((p) => '<div class="row tap" data-act="open-contact" data-id="' + p.contactId + '"><div><b>' + esc(S.contactName(p.contactId)) + '</b><small>' + esc(p.no) + ' · ' + esc(p.date) + ' · ' + esc(p.method) + '</small></div><b class="' + posCls + '">' + money(p.amount) + '</b></div>').join('') : '<p class="muted">No payments yet.</p>'}</div>
-      ${S.can('export') ? `<div class="btnrow"><button class="btn ghost" data-act="rep-csv" data-kind="${kind}">Download ${isR ? 'receivables' : 'payables'} report (CSV)</button></div>` : ''}`;
+      ${S.can('export') ? `<div class="btnrow"><button class="btn ghost" data-act="rep-csv" data-kind="${kind}">Download ${isR ? 'receivables' : 'payables'} report (CSV)</button><button class="btn ghost" data-act="rep-xlsx" data-kind="${kind}">Excel (.xlsx)</button></div>` : ''}`;
   }
 
   function expenseReport() {
@@ -227,6 +227,24 @@
     const rows = [['Document', 'Contact', 'Date', 'Due', 'Total', 'Paid', 'Pending', 'Status']];
     S.visible(kind).forEach((r) => rows.push([r.doc, S.contactName(r.contactId), r.date, r.due, r.total, S.paidOf(kind, r.id), S.pendingOf(kind, r), S.statusOf(kind, r)]));
     return '\uFEFF' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n';
+  }
+
+  /* ---------- Excel downloads (.xlsx) ---------- */
+  function sheetOf(kind) {
+    const rows = [['Document', 'Contact', 'Date', 'Due', 'Total', 'Paid', 'Pending', 'Status']];
+    S.visible(kind).forEach((r) => rows.push([r.doc, S.contactName(r.contactId), r.date, r.due, r.total, S.paidOf(kind, r.id), S.pendingOf(kind, r), S.statusOf(kind, r)]));
+    return rows;
+  }
+  function excelAll() {
+    if (!S.can('export')) throw new Error('You do not have permission to export data.');
+    const ids = { receivables: new Set(S.visible('receivables').map((r) => r.id)), payables: new Set(S.visible('payables').map((r) => r.id)) };
+    const pays = [['Receipt no.', 'Date', 'Type', 'Contact', 'Amount', 'Method', 'Bank reference', 'Note', 'Entered by']];
+    st().payments.filter((p) => ids[p.kind] && ids[p.kind].has(p.recordId)).sort((a, b) => a.date.localeCompare(b.date)).forEach((p) => pays.push([p.no, p.date, p.kind === 'receivables' ? 'Received' : 'Paid', S.contactName(p.contactId), p.amount, p.method, p.ref || '', p.note || '', nameOf(p.by)]));
+    const exps = [['Expense no.', 'Date', 'Category', 'Amount', 'Status', 'Note', 'Receipt no.', 'Entered by']];
+    S.visibleExpenses().forEach((e) => exps.push([e.no || '', e.date, e.category, e.amount, e.status, e.note || '', e.ref || '', nameOf(e.by)]));
+    const cons = [['Name', 'Type', 'Phone', 'Email']];
+    st().contacts.forEach((c) => cons.push([c.name, c.type || '', c.phone || c.mobile || '', c.email || '']));
+    return Xlsx.workbook([{ name: 'Receivables', rows: sheetOf('receivables') }, { name: 'Payables', rows: sheetOf('payables') }, { name: 'Payments', rows: pays }, { name: 'Expenses', rows: exps }, { name: 'Contacts', rows: cons }]);
   }
 
   views.sync = () => {
@@ -332,9 +350,9 @@
         <a class="btn" href="#assign">Assign existing records</a>
       </div>
       ${myAccountCard()}
-      ${S.isAccount() ? '<div class="card"><h3>Backup</h3><p class="muted">Your company records are kept on the server.</p><button class="btn" data-act="backup">Download a copy</button></div>' : `<div class="card"><h3>Backup &amp; restore</h3>
+      ${S.isAccount() ? '<div class="card"><h3>Backup</h3><p class="muted">Your company records are kept on the server.</p><button class="btn" data-act="backup">Download a copy</button> <button class="btn ghost" data-act="excel-all">Download all data (Excel)</button></div>' : `<div class="card"><h3>Backup &amp; restore</h3>
         <p class="muted">All data lives on this device. Take a backup regularly.</p>
-        <div class="btnrow"><button class="btn" data-act="backup">Download backup</button><label class="btn ghost filebtn">Restore<input type="file" id="restore-file" accept=".json,application/json" hidden></label></div>
+        <div class="btnrow"><button class="btn" data-act="backup">Download backup</button><button class="btn ghost" data-act="excel-all">All data (Excel)</button><label class="btn ghost filebtn">Restore<input type="file" id="restore-file" accept=".json,application/json" hidden></label></div>
       </div>
 `}
       <div class="card"><h3>Activity</h3>${st().activity.slice(0, 15).map((a) => `<div class="row"><small>${new Date(a.at).toLocaleString()} — ${esc(a.text)}</small></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
@@ -356,7 +374,7 @@
 
   /* ---------- modals / forms ---------- */
   function recordForm(kind) {
-    const K = KINDS[kind];
+    const K = KINDS[kind]; recAtt = null;
     modal(`<h3>New ${K.one}</h3><form data-submit="record" data-kind="${kind}">
       <label>${K.who}</label><select name="contactId" id="rec-contact">${contactOpts(K.type) + (S.can('add_contacts') ? '<option value="__new__">+ Add new ' + K.who.toLowerCase() + '…</option>' : '')}</select>
       <div id="newc-box" hidden><div class="two"><div><label>New ${K.who.toLowerCase()} name</label><input name="newName"></div><div><label>Phone (WhatsApp)</label><input name="newPhone" inputmode="tel" placeholder="0501234567 or +966501234567"></div></div></div>
@@ -365,6 +383,9 @@
       <div class="two"><div><label>Date</label><input name="date" type="date" value="${S.today()}"></div><div><label>Due date</label><input name="due" type="date" value="${S.today()}"></div></div>
 
       <label>Note</label><input name="note">
+      <label>${kind === 'receivables' ? 'Invoice' : 'Bill'} or slip (optional)</label>
+      ${attachButtons('rec', 'recfile')}
+      <p class="muted" id="rec-info">Attach any file: from the gallery, WhatsApp, Files or a document. It is kept as a PDF where possible. You can skip this.</p>
       <div class="btnrow"><button class="btn">Save</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>
       ${!st().contacts.some((c) => c.type === K.type) ? `<p class="muted">${S.can('add_contacts') ? 'No ' + K.who.toLowerCase() + 's yet. Choose “+ Add new ' + K.who.toLowerCase() + '…” in the list above.' : 'No ' + K.who.toLowerCase() + 's yet. Ask the admin to add one.'}</p>` : ''}`);
   }
@@ -376,6 +397,7 @@
     modal(`<h3>${esc(r.doc)} ${chip(s)}</h3>
       <p><b>${esc(S.contactName(r.contactId))}</b><br><small class="muted">Date ${esc(r.date)} · Due ${esc(r.due)}${r.note ? ' · ' + esc(r.note) : ''}</small></p>
       <div class="grid3"><div class="card stat"><small>Total</small><b>${money(r.total)}</b></div><div class="card stat"><small>Paid</small><b>${money(S.paidOf(kind, id))}</b></div><div class="card stat"><small>Pending</small><b class="${pend > 0 ? 'neg' : 'pos'}">${money(pend)}</b></div></div>
+      ${r.attachment ? '<div class="row"><div><b>Attachment</b><small>' + esc(r.attachmentName || 'file') + '</small></div><button class="btn sm ghost" data-act="view-att" data-kind="' + kind + '" data-id="' + r.id + '">View</button></div>' : ''}
       ${kind === 'receivables' && pend > 0 ? followBlock(r) : ''}
       <h4>Payments</h4>${pays.length ? pays.map((p) => `<div class="row"><div><b>${money(p.amount)}</b><small>${esc(p.no)} · ${esc(p.date)} · ${esc(p.method)}${p.slip ? ' · slip attached' : ''}</small></div><button class="btn sm ghost" data-act="receipt" data-id="${p.id}">Receipt</button></div>`).join('') : '<p class="muted">No payments yet.</p>'}
       ${pend > 0 && S.can('record_payments') ? `<h4>${kind === 'receivables' ? 'Record payment received' : 'Record payment made'}</h4>
@@ -385,10 +407,10 @@
         <div class="two"><div><label>Method</label><select name="method" id="pay-method">${opts([{ v: 'Cash', t: 'Cash' }, { v: 'Bank', t: 'Bank' }])}</select></div><div><label>Note</label><input name="note"></div></div>
         <div id="bank-box" hidden>
           <label>Bank reference / transaction no. (optional)</label><input name="ref" placeholder="e.g. TRX-48213">
-          <label>Payment slip (optional)</label>
-          <input type="file" id="slip-file" name="slipfile" accept="image/*,application/pdf">
-          <p class="muted" id="slip-info">Attach a photo or PDF of the bank slip. You can skip this.</p>
         </div>
+        <label>Payment slip (optional)</label>
+        ${attachButtons('slip', 'slipfile')}
+        <p class="muted" id="slip-info">Attach the client's slip from the gallery, Files or WhatsApp. It is kept as a PDF where possible. You can skip this.</p>
         <button class="btn">Save payment</button></form>` : ''}
       <div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>`);
   }
@@ -449,12 +471,9 @@
       <label>Note</label><input name="note">
       <label>Receipt number</label><input value="${S.nextExpenseNo()}" readonly aria-label="Receipt number, filled in automatically">
       <label>Invoice or receipt</label>
-      <label class="btn scanbtn" for="exp-cam">📷 Take a photo of the receipt</label>
-      <input type="file" id="exp-cam" class="pick" accept="image/*" capture="environment">
-      <label class="linkbtn pickfile" for="exp-file">or choose a photo or PDF from this phone</label>
-      <input type="file" id="exp-file" name="invfile" class="pick" accept="image/*,application/pdf">
+      ${attachButtons('exp', 'invfile')}
       <img id="exp-prev" class="slipimg" alt="" hidden>
-      <p class="muted" id="exp-info">The photo becomes a PDF, and the amount and date are read from it for you.</p>
+      <p class="muted" id="exp-info">Photos and documents become a PDF. For a photo, the amount and date are read for you.</p>
       <label>Number printed on the receipt (optional)</label><input name="ref">
       ${S.can('approve_expenses') ? '' : '<p class="muted">Your expense will be sent to the admin for approval.</p>'}
       <div class="btnrow"><button class="btn">Save</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>`);
@@ -548,7 +567,7 @@
         return '<div class="row"><div><b>' + esc(m.name) + (self ? ' (you)' : '') + '</b><small>' + (m.role === 'admin' ? 'Admin · full access' : 'Staff · ' + permCount(m) + ' permissions') + '</small>' + status + '</div><div class="mini col">' +
           '<button class="btn sm ghost" data-act="team-access" data-id="' + m.id + '">Access</button>' +
           '<button class="btn sm ghost" data-act="team-pin" data-id="' + m.id + '">' + (m.pinHash ? 'Reset PIN' : 'Set PIN') + '</button>' +
-          (self ? '' : '<button class="btn sm ghost" data-act="team-block" data-id="' + m.id + '">' + (m.blocked ? 'Unblock' : 'Block') + '</button>') + '</div></div>';
+          (self ? '' : '<button class="btn sm ghost" data-act="team-block" data-id="' + m.id + '">' + (m.blocked ? 'Unblock' : 'Block') + '</button><button class="btn sm ghost danger" data-act="team-remove" data-id="' + m.id + '">Remove</button>') + '</div></div>';
       }).join('') + '</div>' +
       '<div class="card"><h3>Add a team member</h3><form data-submit="member"><label>Name</label><input name="name" placeholder="e.g. Ahmed Hassan">' +
       '<div class="two"><div>' + PIN_INPUT('pin', 'PIN (4 to 6 digits, different for each person)') + FREE_PIN + '</div><div><label>Role</label><select name="role"><option value="member">Staff</option><option value="admin">Admin</option></select></div></div>' +
@@ -616,13 +635,26 @@
   }
   function onSlip(file) {
     const info = $('#slip-info');
-    const set = (data) => { slip = { data, name: file.name }; info.textContent = 'Attached: ' + file.name + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
-    if (/^image\//.test(file.type)) return compressImage(file, (data) => { set(data); readSlip(file); });
-    if (file.type === 'application/pdf') {
-      if (file.size > 500 * 1024) { $('#slip-file').value = ''; return toast('PDF is over 500 KB. Attach a photo of the slip instead.', true); }
-      const rd = new FileReader(); rd.onload = () => set(String(rd.result)); rd.readAsDataURL(file); return;
-    }
-    $('#slip-file').value = ''; toast('Attach a photo or a PDF.', true);
+    const set = (data, nm) => { nm = nm || file.name; slip = { data, name: nm }; info.textContent = 'Attached: ' + nm + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
+    if (/^image\//.test(file.type) && file.type !== 'image/heic' && file.type !== 'image/heif') return compressImage(file, (data) => { set(data); readSlip(file); });
+    Attach.toPdf(file).then((r) => { set(r.data, r.name); if (r.note) toast(r.note); })
+      .catch((e) => { $('#slip-file').value = ''; resetSlip(); toast(e.message, true); });
+  }
+
+  /* ---------- the four ways to attach a file: photo library, camera, any file, WhatsApp ---------- */
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function attachButtons(p, name) { /* p = 'slip' | 'rec' | 'exp'; the "-file" input keeps the old id and name */
+    return '<div class="attach">' +
+      '<label class="btn ghost sm" for="' + p + '-lib">🖼️ Photo library</label><input type="file" id="' + p + '-lib" class="pick" accept="image/*">' +
+      '<label class="btn ghost sm" for="' + p + '-cam">📷 Take photo</label><input type="file" id="' + p + '-cam" class="pick" accept="image/*" capture="environment">' +
+      '<label class="btn ghost sm" for="' + p + '-file">📁 Choose file</label><input type="file" id="' + p + '-file" name="' + name + '" class="pick" accept="*/*">' +
+      '<a class="btn ghost sm wa" href="whatsapp://" data-act="wa-open" data-p="' + p + '">' + WA_SVG + ' WhatsApp</a></div>';
+  }
+  function waHelp(p) {
+    const info = $('#' + p + '-info'); if (!info) return;
+    info.textContent = isIOS
+      ? 'WhatsApp is opening. Open the client\'s chat, tap the slip, tap Share, then Save Image or Save to Files. Come back here and choose it from Photo library or Choose file.'
+      : 'WhatsApp is opening. Open the client\'s chat, press and hold the slip, tap Share, and choose LedgerFlow. It comes back here ready to attach.';
   }
 
   /* ---------- follow-up jobs: the admin asks a team member to chase a client for payment ---------- */
@@ -687,18 +719,24 @@
   let invoice = null;
   function onInvoice(file) {
     const info = $('#exp-info');
-    const set = (data) => { invoice = { data, name: file.name }; info.textContent = 'Attached: ' + file.name + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
-    if (/^image\//.test(file.type)) return compressImage(file, (data) => {
+    const set = (data, nm) => { nm = nm || file.name; invoice = { data, name: nm }; info.textContent = 'Attached: ' + nm + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
+    if (/^image\//.test(file.type) && file.type !== 'image/heic' && file.type !== 'image/heif') return compressImage(file, (data) => {
       invoice = { data, name: file.name, photo: true };
       const prev = $('#exp-prev'); if (prev) { prev.src = data; prev.hidden = false; }
       if (info) info.textContent = 'Photo added. It will be saved as a PDF.';
       readReceipt(file);
     });
-    if (file.type === 'application/pdf') {
-      if (file.size > 500 * 1024) { $('#exp-file').value = ''; return toast('PDF is over 500 KB. Attach a photo of the invoice instead.', true); }
-      const rd = new FileReader(); rd.onload = () => set(String(rd.result)); rd.readAsDataURL(file); return;
-    }
-    $('#exp-file').value = ''; toast('Attach a photo or a PDF.', true);
+    Attach.toPdf(file).then((r) => { set(r.data, r.name); if (r.note) toast(r.note); })
+      .catch((e) => { $('#exp-file').value = ''; invoice = null; toast(e.message, true); });
+  }
+  /* ---------- file attached to a receivable or payable ---------- */
+  let recAtt = null;
+  function onRecordFile(file) {
+    const info = $('#rec-info');
+    Attach.toPdf(file).then((r) => {
+      recAtt = { data: r.data, name: r.name };
+      info.textContent = 'Attached: ' + r.name + ' (' + Math.round(r.data.length / 1024) + ' KB). Pick another file to replace it.' + (r.note ? ' ' + r.note : '');
+    }).catch((e) => { $('#rec-file').value = ''; recAtt = null; toast(e.message, true); });
   }
   function dataUrlBlob(url) {
     const m = String(url).match(/^data:([^;,]+)[^,]*;base64,(.*)$/); if (!m) return null;
@@ -888,14 +926,21 @@
     'view-invoice': (el) => {
       const e = st().expenses.find((x) => x.id === el.dataset.id); if (!e || !e.invoice) return;
       const by = (st().team.find((t) => t.id === e.by) || {}).name || e.by;
-      const isPdf = e.invoice.startsWith('data:application/pdf');
+      const isPdf = !e.invoice.startsWith('data:image/');
       modal('<h3>' + esc(e.category) + ' · ' + money(e.amount) + '</h3><p class="muted">' + esc(e.date) + ' · ' + esc(by) + (e.note ? ' · ' + esc(e.note) : '') + '</p><p>' + chip(e.status) + '</p>' +
-        (isPdf ? '<p><button class="btn" data-act="save-invoice" data-id="' + e.id + '">Download invoice PDF</button></p>' : '<img class="slipimg" alt="Invoice" src="' + e.invoice + '">') +
+        (isPdf ? '<p><button class="btn" data-act="save-invoice" data-id="' + e.id + '">Download attachment</button></p>' : '<img class="slipimg" alt="Invoice" src="' + e.invoice + '">') +
         (S.can('approve_expenses') && e.status === 'pending' ? '<div class="btnrow"><button class="btn" data-act="exp-decide" data-id="' + e.id + '" data-s="approved">Approve</button><button class="btn ghost" data-act="exp-decide" data-id="' + e.id + '" data-s="rejected">Reject</button></div>' : '') +
         '<div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>');
     },
     'exp-decide': (el) => { S.setExpenseStatus(el.dataset.id, el.dataset.s); closeModal(); render(); toast('Expense ' + el.dataset.s + '.'); },
     'save-invoice': (el) => { const e = st().expenses.find((x) => x.id === el.dataset.id); const b = e && dataUrlBlob(e.invoice); if (b) saveFile(e.invoiceName || 'invoice.pdf', b); },
+    'view-att': (el) => {
+      const r = st()[el.dataset.kind].find((x) => x.id === el.dataset.id); if (!r || !r.attachment) return;
+      if (r.attachment.startsWith('data:image/')) modal('<h3>' + esc(r.doc) + '</h3><img class="slipimg" alt="Attachment" src="' + r.attachment + '"><div class="btnrow"><button class="btn" data-act="save-att" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Download</button><button class="btn ghost" data-act="open-record" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Back</button></div>');
+      else modal('<h3>' + esc(r.doc) + '</h3><p class="muted">' + esc(r.attachmentName || 'file') + '</p><div class="btnrow"><button class="btn" data-act="save-att" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Download</button><button class="btn ghost" data-act="open-record" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Back</button></div>');
+    },
+    'save-att': (el) => { const r = st()[el.dataset.kind].find((x) => x.id === el.dataset.id); const b = r && dataUrlBlob(r.attachment); if (b) saveFile(r.attachmentName || 'attachment', b); },
+    'wa-open': (el) => { waHelp(el.dataset.p); setTimeout(() => { location.href = 'whatsapp://'; }, 150); },
     'save-slip': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); const b = p && dataUrlBlob(p.slip); if (b) saveFile(p.slipName || 'slip.pdf', b); },
     'receipt-pdf': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); if (p) saveFile('receipt-' + p.no + '.pdf', receiptPdf(p)); },
     'use-ref': (el) => { const i = document.querySelector('[name="ref"]'); if (i) { i.value = el.dataset.val; $('#slip-info').textContent = 'Reference set to ' + el.dataset.val + '.'; } },
@@ -903,6 +948,11 @@
     'toggle-paid': () => { views._paid = !views._paid; render(true); },
     'team-access': (el) => accessDialog(el.dataset.id),
     'team-pin': (el) => pinDialog(el.dataset.id),
+    'team-remove': (el) => {
+      const m = st().team.find((t) => t.id === el.dataset.id); if (!m) return;
+      if (!confirm('Remove ' + m.name + ' from your team? They can no longer sign in. Their old entries stay in your records.')) return;
+      S.removeMember(m.id); render(); toast(m.name + ' was removed.');
+    },
     'team-block': (el) => {
       const m = st().team.find((x) => x.id === el.dataset.id); if (!m) return;
       if (!m.blocked && !confirm('Block ' + m.name + '? They will not be able to sign in.')) return;
@@ -921,7 +971,7 @@
     'pay-all': (el) => payAll(el.dataset.kind),
     'view-slip': (el) => {
       const p = st().payments.find((x) => x.id === el.dataset.id); if (!p || !p.slip) return;
-      const isPdf = p.slip.startsWith('data:application/pdf');
+      const isPdf = !p.slip.startsWith('data:image/');
       modal('<h3>Payment slip · ' + esc(p.no) + '</h3>' + (isPdf ? '<p><button class="btn" data-act="save-slip" data-id="' + p.id + '">Download PDF</button></p>' : '<img class="slipimg" alt="Payment slip" src="' + p.slip + '">') + '<div class="btnrow"><button class="btn ghost" data-act="receipt" data-id="' + p.id + '">Back to receipt</button><button class="btn ghost" data-act="close">Close</button></div>');
     },
     'rep-tab': (el) => { views._rep = el.dataset.tab; render(); },
@@ -939,6 +989,8 @@
     remind: (el) => { const r = st().receivables.find((x) => x.id === el.dataset.id); whatsapp(r.contactId, S.pendingOf('receivables', r), r.doc); },
     'remind-contact': (el) => whatsapp(el.dataset.id, contactBalance(el.dataset.id).rec),
 
+    'excel-all': () => guard(() => download('ledgerflow-all-data-' + S.today() + '.xlsx', excelAll())),
+    'rep-xlsx': (el) => guard(() => download('ledgerflow-' + el.dataset.kind + '-report-' + S.today() + '.xlsx', Xlsx.workbook([{ name: el.dataset.kind === 'receivables' ? 'Receivables' : 'Payables', rows: sheetOf(el.dataset.kind) }]))),
     backup: () => download('ledgerflow-backup-' + S.today() + '.json', S.exportAll(), 'application/json'),
     sample: () => { if (confirm('Replace ALL data on this device with sample data?')) { S.loadSample(); location.hash = '#home'; showLock(); toast('Sample data loaded. Sign in as Admin with PIN 1234.'); } },
     reset: () => { if (confirm('Erase ALL data on this device? This cannot be undone. Download a backup first.')) { S.reset(); showLock(); toast('All data erased.'); } },
@@ -991,7 +1043,8 @@
         const c = S.saveContact({ name: d.newName, phone: d.newPhone, type: KINDS[f.dataset.kind].type });
         d.contactId = c.id;
       }
-      S.addRecord(f.dataset.kind, d); closeModal(); render(); toast('Saved.');
+      delete d.recfile; if (recAtt) { d.attachment = recAtt.data; d.attachmentName = recAtt.name; }
+      S.addRecord(f.dataset.kind, d); recAtt = null; closeModal(); render(); toast('Saved.');
     },
     expense: async (f) => {
       const d = fd(f); delete d.invfile;
@@ -1012,7 +1065,7 @@
         toast(e.status === 'pending' ? 'Sent to the admin for approval.' : 'Expense saved.');
       } finally { if (btn) btn.disabled = false; }
     },
-    payment: (f) => { const d = fd(f); delete d.slipfile; if (d.method === 'Bank' && slip) { d.slip = slip.data; d.slipName = slip.name; } const p = S.addPayment(f.dataset.kind, f.dataset.id, d); resetSlip(); render(); receipt(p.id); toast('Payment recorded.'); }
+    payment: (f) => { const d = fd(f); delete d.slipfile; if (slip) { d.slip = slip.data; d.slipName = slip.name; } const p = S.addPayment(f.dataset.kind, f.dataset.id, d); resetSlip(); render(); receipt(p.id); toast('Payment recorded.'); }
   };
 
   document.addEventListener('keydown', (e) => {
@@ -1044,9 +1097,10 @@
     if (e.target.id === 'acc-preset' && e.target.value) { const set = S.PRESETS[e.target.value].perm; document.querySelectorAll('#acc-perms input').forEach((i) => { i.checked = set.includes(i.value); }); }
     if (e.target.dataset && e.target.dataset.assignId) { guard(() => { S.assign(e.target.dataset.assignKind, e.target.dataset.assignId, e.target.value); toast('Assigned.'); }); }
     if (e.target.id === 'assign-new') { st().settings.assignNew = e.target.value; S.save(); toast('Saved.'); }
-    if (e.target.id === 'pay-method') { const bank = e.target.value === 'Bank'; $('#bank-box').hidden = !bank; if (!bank) { resetSlip(); $('#slip-file').value = ''; $('#slip-info').textContent = 'Attach a photo or PDF of the bank slip. You can skip this.'; } }
-    if (e.target.id === 'exp-file' || e.target.id === 'exp-cam') { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
-    if (e.target.id === 'slip-file') { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
+    if (e.target.id === 'pay-method') { $('#bank-box').hidden = e.target.value !== 'Bank'; }
+    if (/^exp-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
+    if (/^rec-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onRecordFile(e.target.files[0]); else recAtt = null; }
+    if (/^slip-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
     if (e.target.id === 'imp-file' && e.target.files[0]) onFile(e.target.files[0]);
     if (e.target.id === 'imp-entity') { $('#imp-area').innerHTML = ''; $('#imp-file').value = ''; imp = null; }
     if (e.target.id === 'restore-file' && e.target.files[0]) {
@@ -1103,8 +1157,39 @@
     if (!(a && $('#view').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) render(true);
     if (info.newFollow) toast('New follow-up assigned to you.');
   });
+  /* ---------- files shared to the app from WhatsApp (Share -> LedgerFlow) ---------- */
+  let shared = [];
+  async function takeShared() {
+    if (!/[?&]shared=/.test(location.search) || !window.caches) return;
+    history.replaceState(null, '', location.pathname + location.hash);
+    try {
+      const c = await caches.open('ledgerflow-share'), keys = await c.keys(); shared = [];
+      for (const k of keys) { const r = await c.match(k); const b = await r.blob(); shared.push(new File([b], decodeURIComponent(r.headers.get('X-Name') || 'file'), { type: b.type })); await c.delete(k); }
+    } catch (e) { shared = []; }
+    if (shared.length) offerShared();
+  }
+  function offerShared() {
+    modal('<h3>' + shared.length + ' file' + (shared.length > 1 ? 's' : '') + ' received</h3><p class="muted">' + shared.map((f) => esc(f.name)).join('<br>') + '</p>' +
+      '<p>What do you want to do with ' + (shared.length > 1 ? 'the first file' : 'it') + '?</p>' +
+      '<div class="btnrow"><button class="btn" data-act="shared-expense">Add as an expense</button><button class="btn" data-act="shared-slip">Payment slip</button><button class="btn" data-act="shared-receivable">New receivable</button><button class="btn" data-act="shared-payable">New payable</button><button class="btn ghost" data-act="shared-pdf">Save as PDF</button></div>' +
+      '<div class="btnrow"><button class="btn ghost" data-act="close">Cancel</button></div>');
+  }
+  actions['shared-expense'] = () => { const f = shared[0]; expenseForm(); if (f) onInvoice(f); };
+  actions['shared-slip'] = () => {
+    const rows = [];
+    ['receivables', 'payables'].forEach((kind) => S.visible(kind).filter((r) => S.pendingOf(kind, r) > 0).forEach((r) => rows.push('<div class="row tap" data-act="shared-slip-pick" data-kind="' + kind + '" data-id="' + r.id + '"><div><b>' + esc(S.contactName(r.contactId)) + '</b><small>' + esc(r.doc) + ' · ' + (kind === 'receivables' ? 'receivable' : 'payable') + '</small></div><b>' + money(S.pendingOf(kind, r)) + '</b></div>')));
+    modal('<h3>Attach slip to which record?</h3>' + (rows.length ? rows.join('') : '<p class="muted">No open receivables or payables.</p>') + '<div class="btnrow"><button class="btn ghost" data-act="close">Cancel</button></div>');
+  };
+  actions['shared-slip-pick'] = (el) => { const f = shared[0]; recordDetail(el.dataset.kind, el.dataset.id); if (f && $('#slip-file')) onSlip(f); };
+  actions['shared-receivable'] = () => { const f = shared[0]; recordForm('receivables'); if (f) onRecordFile(f); };
+  actions['shared-payable'] = () => { const f = shared[0]; recordForm('payables'); if (f) onRecordFile(f); };
+  actions['shared-pdf'] = () => {
+    const f = shared[0]; if (!f) return;
+    Attach.toPdf(f).then((r) => { const b = dataUrlBlob(r.data); if (b) saveFile(r.name, b); if (r.note) toast(r.note); }).catch((e) => toast(e.message, true));
+  };
   account.install(actions, submits);
   if (S.signedIn()) render(); else showLock();
   Live.start();
+  if (/[?&]shared=/.test(location.search)) { const t = setInterval(() => { if (S.signedIn() && !lockOpen()) { clearInterval(t); takeShared(); } }, 400); setTimeout(() => clearInterval(t), 120000); }
 
 })();
