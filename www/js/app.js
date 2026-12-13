@@ -384,7 +384,7 @@
 
       <label>Note</label><input name="note">
       <label>${kind === 'receivables' ? 'Invoice' : 'Bill'} or slip (optional)</label>
-      <input type="file" id="rec-file" name="recfile" accept="*/*">
+      ${attachButtons('rec', 'recfile')}
       <p class="muted" id="rec-info">Attach any file: from the gallery, WhatsApp, Files or a document. It is kept as a PDF where possible. You can skip this.</p>
       <div class="btnrow"><button class="btn">Save</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>
       ${!st().contacts.some((c) => c.type === K.type) ? `<p class="muted">${S.can('add_contacts') ? 'No ' + K.who.toLowerCase() + 's yet. Choose “+ Add new ' + K.who.toLowerCase() + '…” in the list above.' : 'No ' + K.who.toLowerCase() + 's yet. Ask the admin to add one.'}</p>` : ''}`);
@@ -409,7 +409,7 @@
           <label>Bank reference / transaction no. (optional)</label><input name="ref" placeholder="e.g. TRX-48213">
         </div>
         <label>Payment slip (optional)</label>
-        <input type="file" id="slip-file" name="slipfile" accept="*/*">
+        ${attachButtons('slip', 'slipfile')}
         <p class="muted" id="slip-info">Attach the client's slip from the gallery, Files or WhatsApp. It is kept as a PDF where possible. You can skip this.</p>
         <button class="btn">Save payment</button></form>` : ''}
       <div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>`);
@@ -471,10 +471,7 @@
       <label>Note</label><input name="note">
       <label>Receipt number</label><input value="${S.nextExpenseNo()}" readonly aria-label="Receipt number, filled in automatically">
       <label>Invoice or receipt</label>
-      <label class="btn scanbtn" for="exp-cam">📷 Take a photo of the receipt</label>
-      <input type="file" id="exp-cam" class="pick" accept="image/*" capture="environment">
-      <label class="linkbtn pickfile" for="exp-file">or choose any file (WhatsApp, Files, documents)</label>
-      <input type="file" id="exp-file" name="invfile" class="pick" accept="*/*">
+      ${attachButtons('exp', 'invfile')}
       <img id="exp-prev" class="slipimg" alt="" hidden>
       <p class="muted" id="exp-info">Photos and documents become a PDF. For a photo, the amount and date are read for you.</p>
       <label>Number printed on the receipt (optional)</label><input name="ref">
@@ -642,6 +639,22 @@
     if (/^image\//.test(file.type) && file.type !== 'image/heic' && file.type !== 'image/heif') return compressImage(file, (data) => { set(data); readSlip(file); });
     Attach.toPdf(file).then((r) => { set(r.data, r.name); if (r.note) toast(r.note); })
       .catch((e) => { $('#slip-file').value = ''; resetSlip(); toast(e.message, true); });
+  }
+
+  /* ---------- the four ways to attach a file: photo library, camera, any file, WhatsApp ---------- */
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function attachButtons(p, name) { /* p = 'slip' | 'rec' | 'exp'; the "-file" input keeps the old id and name */
+    return '<div class="attach">' +
+      '<label class="btn ghost sm" for="' + p + '-lib">🖼️ Photo library</label><input type="file" id="' + p + '-lib" class="pick" accept="image/*">' +
+      '<label class="btn ghost sm" for="' + p + '-cam">📷 Take photo</label><input type="file" id="' + p + '-cam" class="pick" accept="image/*" capture="environment">' +
+      '<label class="btn ghost sm" for="' + p + '-file">📁 Choose file</label><input type="file" id="' + p + '-file" name="' + name + '" class="pick" accept="*/*">' +
+      '<a class="btn ghost sm wa" href="whatsapp://" data-act="wa-open" data-p="' + p + '">' + WA_SVG + ' WhatsApp</a></div>';
+  }
+  function waHelp(p) {
+    const info = $('#' + p + '-info'); if (!info) return;
+    info.textContent = isIOS
+      ? 'WhatsApp is opening. Open the client\'s chat, tap the slip, tap Share, then Save Image or Save to Files. Come back here and choose it from Photo library or Choose file.'
+      : 'WhatsApp is opening. Open the client\'s chat, press and hold the slip, tap Share, and choose LedgerFlow. It comes back here ready to attach.';
   }
 
   /* ---------- follow-up jobs: the admin asks a team member to chase a client for payment ---------- */
@@ -927,6 +940,7 @@
       else modal('<h3>' + esc(r.doc) + '</h3><p class="muted">' + esc(r.attachmentName || 'file') + '</p><div class="btnrow"><button class="btn" data-act="save-att" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Download</button><button class="btn ghost" data-act="open-record" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Back</button></div>');
     },
     'save-att': (el) => { const r = st()[el.dataset.kind].find((x) => x.id === el.dataset.id); const b = r && dataUrlBlob(r.attachment); if (b) saveFile(r.attachmentName || 'attachment', b); },
+    'wa-open': (el) => { waHelp(el.dataset.p); setTimeout(() => { location.href = 'whatsapp://'; }, 150); },
     'save-slip': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); const b = p && dataUrlBlob(p.slip); if (b) saveFile(p.slipName || 'slip.pdf', b); },
     'receipt-pdf': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); if (p) saveFile('receipt-' + p.no + '.pdf', receiptPdf(p)); },
     'use-ref': (el) => { const i = document.querySelector('[name="ref"]'); if (i) { i.value = el.dataset.val; $('#slip-info').textContent = 'Reference set to ' + el.dataset.val + '.'; } },
@@ -1079,9 +1093,9 @@
     if (e.target.dataset && e.target.dataset.assignId) { guard(() => { S.assign(e.target.dataset.assignKind, e.target.dataset.assignId, e.target.value); toast('Assigned.'); }); }
     if (e.target.id === 'assign-new') { st().settings.assignNew = e.target.value; S.save(); toast('Saved.'); }
     if (e.target.id === 'pay-method') { $('#bank-box').hidden = e.target.value !== 'Bank'; }
-    if (e.target.id === 'exp-file' || e.target.id === 'exp-cam') { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
-    if (e.target.id === 'rec-file') { if (e.target.files[0]) onRecordFile(e.target.files[0]); else recAtt = null; }
-    if (e.target.id === 'slip-file') { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
+    if (/^exp-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
+    if (/^rec-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onRecordFile(e.target.files[0]); else recAtt = null; }
+    if (/^slip-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
     if (e.target.id === 'imp-file' && e.target.files[0]) onFile(e.target.files[0]);
     if (e.target.id === 'imp-entity') { $('#imp-area').innerHTML = ''; $('#imp-file').value = ''; imp = null; }
     if (e.target.id === 'restore-file' && e.target.files[0]) {
