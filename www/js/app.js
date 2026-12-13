@@ -374,7 +374,7 @@
 
   /* ---------- modals / forms ---------- */
   function recordForm(kind) {
-    const K = KINDS[kind];
+    const K = KINDS[kind]; recAtt = null;
     modal(`<h3>New ${K.one}</h3><form data-submit="record" data-kind="${kind}">
       <label>${K.who}</label><select name="contactId" id="rec-contact">${contactOpts(K.type) + (S.can('add_contacts') ? '<option value="__new__">+ Add new ' + K.who.toLowerCase() + '…</option>' : '')}</select>
       <div id="newc-box" hidden><div class="two"><div><label>New ${K.who.toLowerCase()} name</label><input name="newName"></div><div><label>Phone (WhatsApp)</label><input name="newPhone" inputmode="tel" placeholder="0501234567 or +966501234567"></div></div></div>
@@ -383,6 +383,9 @@
       <div class="two"><div><label>Date</label><input name="date" type="date" value="${S.today()}"></div><div><label>Due date</label><input name="due" type="date" value="${S.today()}"></div></div>
 
       <label>Note</label><input name="note">
+      <label>${kind === 'receivables' ? 'Invoice' : 'Bill'} or slip (optional)</label>
+      <input type="file" id="rec-file" name="recfile" accept="*/*">
+      <p class="muted" id="rec-info">Attach any file: from the gallery, WhatsApp, Files or a document. It is kept as a PDF where possible. You can skip this.</p>
       <div class="btnrow"><button class="btn">Save</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>
       ${!st().contacts.some((c) => c.type === K.type) ? `<p class="muted">${S.can('add_contacts') ? 'No ' + K.who.toLowerCase() + 's yet. Choose “+ Add new ' + K.who.toLowerCase() + '…” in the list above.' : 'No ' + K.who.toLowerCase() + 's yet. Ask the admin to add one.'}</p>` : ''}`);
   }
@@ -394,6 +397,7 @@
     modal(`<h3>${esc(r.doc)} ${chip(s)}</h3>
       <p><b>${esc(S.contactName(r.contactId))}</b><br><small class="muted">Date ${esc(r.date)} · Due ${esc(r.due)}${r.note ? ' · ' + esc(r.note) : ''}</small></p>
       <div class="grid3"><div class="card stat"><small>Total</small><b>${money(r.total)}</b></div><div class="card stat"><small>Paid</small><b>${money(S.paidOf(kind, id))}</b></div><div class="card stat"><small>Pending</small><b class="${pend > 0 ? 'neg' : 'pos'}">${money(pend)}</b></div></div>
+      ${r.attachment ? '<div class="row"><div><b>Attachment</b><small>' + esc(r.attachmentName || 'file') + '</small></div><button class="btn sm ghost" data-act="view-att" data-kind="' + kind + '" data-id="' + r.id + '">View</button></div>' : ''}
       ${kind === 'receivables' && pend > 0 ? followBlock(r) : ''}
       <h4>Payments</h4>${pays.length ? pays.map((p) => `<div class="row"><div><b>${money(p.amount)}</b><small>${esc(p.no)} · ${esc(p.date)} · ${esc(p.method)}${p.slip ? ' · slip attached' : ''}</small></div><button class="btn sm ghost" data-act="receipt" data-id="${p.id}">Receipt</button></div>`).join('') : '<p class="muted">No payments yet.</p>'}
       ${pend > 0 && S.can('record_payments') ? `<h4>${kind === 'receivables' ? 'Record payment received' : 'Record payment made'}</h4>
@@ -712,6 +716,15 @@
     Attach.toPdf(file).then((r) => { set(r.data, r.name); if (r.note) toast(r.note); })
       .catch((e) => { $('#exp-file').value = ''; invoice = null; toast(e.message, true); });
   }
+  /* ---------- file attached to a receivable or payable ---------- */
+  let recAtt = null;
+  function onRecordFile(file) {
+    const info = $('#rec-info');
+    Attach.toPdf(file).then((r) => {
+      recAtt = { data: r.data, name: r.name };
+      info.textContent = 'Attached: ' + r.name + ' (' + Math.round(r.data.length / 1024) + ' KB). Pick another file to replace it.' + (r.note ? ' ' + r.note : '');
+    }).catch((e) => { $('#rec-file').value = ''; recAtt = null; toast(e.message, true); });
+  }
   function dataUrlBlob(url) {
     const m = String(url).match(/^data:([^;,]+)[^,]*;base64,(.*)$/); if (!m) return null;
     const bin = atob(m[2]), b = new Uint8Array(bin.length);
@@ -908,6 +921,12 @@
     },
     'exp-decide': (el) => { S.setExpenseStatus(el.dataset.id, el.dataset.s); closeModal(); render(); toast('Expense ' + el.dataset.s + '.'); },
     'save-invoice': (el) => { const e = st().expenses.find((x) => x.id === el.dataset.id); const b = e && dataUrlBlob(e.invoice); if (b) saveFile(e.invoiceName || 'invoice.pdf', b); },
+    'view-att': (el) => {
+      const r = st()[el.dataset.kind].find((x) => x.id === el.dataset.id); if (!r || !r.attachment) return;
+      if (r.attachment.startsWith('data:image/')) modal('<h3>' + esc(r.doc) + '</h3><img class="slipimg" alt="Attachment" src="' + r.attachment + '"><div class="btnrow"><button class="btn" data-act="save-att" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Download</button><button class="btn ghost" data-act="open-record" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Back</button></div>');
+      else modal('<h3>' + esc(r.doc) + '</h3><p class="muted">' + esc(r.attachmentName || 'file') + '</p><div class="btnrow"><button class="btn" data-act="save-att" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Download</button><button class="btn ghost" data-act="open-record" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Back</button></div>');
+    },
+    'save-att': (el) => { const r = st()[el.dataset.kind].find((x) => x.id === el.dataset.id); const b = r && dataUrlBlob(r.attachment); if (b) saveFile(r.attachmentName || 'attachment', b); },
     'save-slip': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); const b = p && dataUrlBlob(p.slip); if (b) saveFile(p.slipName || 'slip.pdf', b); },
     'receipt-pdf': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); if (p) saveFile('receipt-' + p.no + '.pdf', receiptPdf(p)); },
     'use-ref': (el) => { const i = document.querySelector('[name="ref"]'); if (i) { i.value = el.dataset.val; $('#slip-info').textContent = 'Reference set to ' + el.dataset.val + '.'; } },
@@ -1005,7 +1024,8 @@
         const c = S.saveContact({ name: d.newName, phone: d.newPhone, type: KINDS[f.dataset.kind].type });
         d.contactId = c.id;
       }
-      S.addRecord(f.dataset.kind, d); closeModal(); render(); toast('Saved.');
+      delete d.recfile; if (recAtt) { d.attachment = recAtt.data; d.attachmentName = recAtt.name; }
+      S.addRecord(f.dataset.kind, d); recAtt = null; closeModal(); render(); toast('Saved.');
     },
     expense: async (f) => {
       const d = fd(f); delete d.invfile;
@@ -1060,6 +1080,7 @@
     if (e.target.id === 'assign-new') { st().settings.assignNew = e.target.value; S.save(); toast('Saved.'); }
     if (e.target.id === 'pay-method') { const bank = e.target.value === 'Bank'; $('#bank-box').hidden = !bank; if (!bank) { resetSlip(); $('#slip-file').value = ''; $('#slip-info').textContent = 'Attach any file: a photo, PDF, WhatsApp file or document. It is kept as a PDF where possible. You can skip this.'; } }
     if (e.target.id === 'exp-file' || e.target.id === 'exp-cam') { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
+    if (e.target.id === 'rec-file') { if (e.target.files[0]) onRecordFile(e.target.files[0]); else recAtt = null; }
     if (e.target.id === 'slip-file') { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
     if (e.target.id === 'imp-file' && e.target.files[0]) onFile(e.target.files[0]);
     if (e.target.id === 'imp-entity') { $('#imp-area').innerHTML = ''; $('#imp-file').value = ''; imp = null; }
@@ -1131,10 +1152,12 @@
   function offerShared() {
     modal('<h3>' + shared.length + ' file' + (shared.length > 1 ? 's' : '') + ' received</h3><p class="muted">' + shared.map((f) => esc(f.name)).join('<br>') + '</p>' +
       '<p>What do you want to do with ' + (shared.length > 1 ? 'the first file' : 'it') + '?</p>' +
-      '<div class="btnrow"><button class="btn" data-act="shared-expense">Add as an expense</button><button class="btn ghost" data-act="shared-pdf">Save as PDF</button></div>' +
+      '<div class="btnrow"><button class="btn" data-act="shared-expense">Add as an expense</button><button class="btn" data-act="shared-receivable">New receivable</button><button class="btn" data-act="shared-payable">New payable</button><button class="btn ghost" data-act="shared-pdf">Save as PDF</button></div>' +
       '<div class="btnrow"><button class="btn ghost" data-act="close">Cancel</button></div>');
   }
   actions['shared-expense'] = () => { const f = shared[0]; expenseForm(); if (f) onInvoice(f); };
+  actions['shared-receivable'] = () => { const f = shared[0]; recordForm('receivables'); if (f) onRecordFile(f); };
+  actions['shared-payable'] = () => { const f = shared[0]; recordForm('payables'); if (f) onRecordFile(f); };
   actions['shared-pdf'] = () => {
     const f = shared[0]; if (!f) return;
     Attach.toPdf(f).then((r) => { const b = dataUrlBlob(r.data); if (b) saveFile(r.name, b); if (r.note) toast(r.note); }).catch((e) => toast(e.message, true));

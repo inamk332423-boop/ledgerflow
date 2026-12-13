@@ -194,6 +194,10 @@
       const st = state.settings;
       const doc = (d.doc || '').trim() || (isR ? st.invoicePrefix + String(st.nextInv++).padStart(4, '0') : st.billPrefix + String(st.nextBill++).padStart(4, '0'));
       const rec = { id: uid(), doc, contactId: d.contactId, total, date: d.date || today(), due: d.due || d.date || today(), note: d.note || '', assignee: d.assignee || defaultAssignee(), extId: d.extId || '' };
+      if (d.attachment) {
+        if (String(d.attachment).length > 2100000) throw new Error('That attachment is too large (limit 1.5 MB).');
+        rec.attachment = d.attachment; rec.attachmentName = d.attachmentName || 'attachment';
+      }
       state[kind].push(rec);
       log((isR ? 'Receivable ' : 'Payable ') + doc + ' ' + S.moneyText(total) + ' for ' + S.contactName(rec.contactId));
       save();
@@ -225,7 +229,7 @@
       if (p.method === 'Bank') {
         p.ref = (d.ref || '').trim();
         if (d.slip) {
-          if (String(d.slip).length > 900000) throw new Error('That slip file is too large. Use a smaller photo.');
+          if (String(d.slip).length > 2100000) throw new Error('That slip file is too large (limit 1.5 MB).');
           p.slip = d.slip; p.slipName = d.slipName || 'slip';
         }
       }
@@ -246,7 +250,7 @@
       if (!(amount > 0)) throw new Error('Amount must be greater than zero.');
       const e = { id: uid(), no: nextExpenseNo(), amount, category: d.category || 'Other', date: d.date || today(), note: d.note || '', ref: String(d.ref || '').trim(), by: state.me, status: S.can('approve_expenses') ? 'approved' : 'pending' };
       if (d.invoice) {
-        if (String(d.invoice).length > 900000) throw new Error('That invoice file is too large. Use a smaller photo.');
+        if (String(d.invoice).length > 2100000) throw new Error('That invoice file is too large (limit 1.5 MB).');
         e.invoice = d.invoice; e.invoiceName = d.invoiceName || 'invoice';
       }
       state.expenses.push(e);
