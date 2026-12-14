@@ -630,7 +630,21 @@
 "Map the required columns:": "مطلوبہ کالم ملائیں:",
 "Too many tries. Wait": "بہت زیادہ کوششیں۔ انتظار کریں",
 "Could not save the file:": "فائل محفوظ نہیں ہو سکی:",
-"Language / اللغة / زبان": "Language / اللغة / زبان"
+"Language / اللغة / زبان": "Language / اللغة / زبان",
+"PDF": "PDF",
+"All invoices (ZIP)": "تمام انوائسز (ZIP)",
+"Preparing the ZIP…": "ZIP تیار ہو رہی ہے…",
+"{0} files in the ZIP.": "ZIP میں {0} فائلیں۔",
+"No attachments to download yet.": "ڈاؤن لوڈ کے لیے ابھی کوئی منسلکہ نہیں۔",
+"Open": "کھولیں",
+"Yes": "ہاں",
+"No": "نہیں",
+"Invoice": "انوائس",
+"File": "فائل",
+"Files": "فائلیں",
+"Number": "نمبر",
+"Contact / category": "رابطہ / زمرہ",
+"Too many rows for one PDF.": "ایک PDF کے لیے بہت زیادہ قطاریں۔"
 });
   I18n.add('ar', {
 "Back to home": "العودة إلى الرئيسية",
@@ -1261,6 +1275,20 @@
 "Map the required columns:": "طابق الأعمدة المطلوبة:",
 "Too many tries. Wait": "محاولات كثيرة. انتظر",
 "Could not save the file:": "تعذّر حفظ الملف:",
-"Language / اللغة / زبان": "Language / اللغة / زبان"
+"Language / اللغة / زبان": "Language / اللغة / زبان",
+"PDF": "PDF",
+"All invoices (ZIP)": "جميع الفواتير (ZIP)",
+"Preparing the ZIP…": "جارٍ تجهيز ملف ZIP…",
+"{0} files in the ZIP.": "{0} ملفات في ملف ZIP.",
+"No attachments to download yet.": "لا توجد مرفقات للتنزيل بعد.",
+"Open": "فتح",
+"Yes": "نعم",
+"No": "لا",
+"Invoice": "فاتورة",
+"File": "الملف",
+"Files": "الملفات",
+"Number": "الرقم",
+"Contact / category": "جهة الاتصال / الفئة",
+"Too many rows for one PDF.": "عدد الصفوف أكبر من أن يتسع في ملف PDF واحد."
 });
 })();

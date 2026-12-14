@@ -116,5 +116,43 @@
     return { data, name, type: blob.type || file.type || 'application/octet-stream', converted, note };
   }
 
-  window.Attach = { toPdf, pdfFromJpegs, isImage, isPdf, isText, MAX_BYTES };
+
+  /* A table as a PDF (A4 pages drawn on a canvas, so Arabic and Urdu print correctly).
+     head: [text], rows: [[text]], o: { title, sub, rtl, num: [column numbers to right-align], totalRow: true when the last row is a total, footer } */
+  async function tablePdf(head, rows, o) {
+    o = o || {}; const W = 1754, H = 1240, M = 60, FS = 24, RH = 48, TOP = 170, rtl = !!o.rtl, num = new Set(o.num || []);
+    const font = FS + 'px sans-serif', bold = '700 ' + FS + 'px sans-serif';
+    const m = document.createElement('canvas').getContext('2d');
+    const w = (t, f) => { m.font = f || font; return m.measureText(String(t)).width; };
+    const n = head.length, want = head.map((h, i) => Math.min(380, Math.max(w(h, bold), ...rows.slice(0, 300).map((r) => w(r[i] == null ? '' : r[i]))) + 26));
+    const avail = W - 2 * M, sum = want.reduce((a, b) => a + b, 0), k = sum > avail ? avail / sum : 1;
+    const cw = want.map((x) => Math.floor(x * (sum > avail ? k : avail / sum)));
+    const order = head.map((_, i) => i); if (rtl) order.reverse();
+    const fit = (t, max, f) => { t = String(t == null ? '' : t); if (w(t, f) <= max) return t; while (t.length > 1 && w(t + '…', f) > max) t = t.slice(0, -1); return t + '…'; };
+    const perPage = Math.floor((H - TOP - M - 20) / RH), pages = [];
+    const total = o.totalRow && rows.length ? rows[rows.length - 1] : null, body = total ? rows.slice(0, -1) : rows;
+    const nPages = Math.max(1, Math.ceil((body.length + (total ? 1 : 0)) / perPage)); if (nPages > 80) throw new Error('Too many rows for one PDF.');
+    for (let pg = 0; pg < nPages; pg++) {
+      const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.textBaseline = 'middle'; g.direction = rtl ? 'rtl' : 'ltr';
+      g.fillStyle = '#059669'; g.font = '700 40px sans-serif'; g.textAlign = rtl ? 'right' : 'left'; g.fillText(o.title || '', rtl ? W - M : M, 62);
+      g.fillStyle = '#64748b'; g.font = '22px sans-serif'; g.fillText(o.sub || '', rtl ? W - M : M, 106);
+      let y = TOP; const row = (cells, f, bg, fg) => {
+        if (bg) { g.fillStyle = bg; g.fillRect(M, y, avail, RH); }
+        let x = M; g.fillStyle = fg || '#0f172a'; g.font = f;
+        order.forEach((ci) => { const al = num.has(ci) ? (rtl ? 'left' : 'right') : (rtl ? 'right' : 'left');
+          g.textAlign = al; const tx = al === 'left' ? x + 10 : x + cw[ci] - 10; g.fillText(fit(cells[ci], cw[ci] - 20, f), tx, y + RH / 2); x += cw[ci]; });
+        y += RH;
+      };
+      row(head, bold, '#059669', '#ffffff');
+      const slice = body.slice(pg * perPage, (pg + 1) * perPage);
+      slice.forEach((r, i) => row(r, font, i % 2 ? '#f1f5f9' : '', '#0f172a'));
+      if (total && pg === nPages - 1) { g.fillStyle = '#0f172a'; g.fillRect(M, y, avail, 2); row(total, bold, '#e2e8f0', '#0f172a'); }
+      g.fillStyle = '#94a3b8'; g.font = '20px sans-serif'; g.textAlign = 'center'; g.fillText((o.footer || '') + (o.footer ? ' · ' : '') + (pg + 1) + ' / ' + nPages, W / 2, H - 34);
+      pages.push({ bytes: await canvasJpeg(c, 0.88), w: W, h: H });
+    }
+    return pdfFromJpegs(pages);
+  }
+
+  window.Attach = { tablePdf, toPdf, pdfFromJpegs, isImage, isPdf, isText, MAX_BYTES };
 })();
