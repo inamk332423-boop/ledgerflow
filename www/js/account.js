@@ -46,7 +46,7 @@
       } else if (m === 'choose') {
         body = '<p class="center">Which company?</p>' + pending.choose.map((c) => '<button class="btn ghost wide" data-act="acc-pick" data-id="' + esc(c.orgId) + '">' + esc(c.company) + '</button>').join('') + note + '<div class="center">' + link('acc-login', 'Back') + '</div>';
       }
-      return '<div class="lockbox"><h2>LedgerFlow</h2>' + body + '</div>';
+      return '<div class="lockbox"><h2>LedgerFlow</h2><p class="langask notr">Language · اللغة · زبان</p>' + I18n.picker() + body + '</div>';
     }
 
     const say = (t) => { const m = $('#acc-msg'); if (m) m.textContent = t; else if (t) toast(t, true); };
@@ -68,7 +68,7 @@
     let shareText = '', shareTo = '';
     function shareDialog(person, pin, title) {
       shareTo = person.mobile;
-      shareText = 'LedgerFlow login for ' + st().settings.company + '\nName: ' + person.name + '\nMobile: +' + person.mobile + '\nPIN: ' + pin + '\nOpen the LedgerFlow app, tap "Log in", and change your PIN under My account.';
+      shareText = I18n.t('LedgerFlow login for ' + st().settings.company + '\nName: ' + person.name + '\nMobile: +' + person.mobile + '\nPIN: ' + pin + '\nOpen the LedgerFlow app, tap "Log in", and change your PIN under My account.');
       modal('<h3>' + esc(title) + '</h3><pre class="share">' + esc(shareText) + '</pre><p class="muted">The PIN is shown only now. Send it to this person only.</p>' +
         '<div class="btnrow"><button class="btn" data-act="acc-whatsapp">Send by WhatsApp</button><button class="btn ghost" data-act="acc-copy">Copy</button><button class="btn ghost" data-act="close">Done</button></div>');
     }

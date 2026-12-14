@@ -230,6 +230,8 @@
   }
 
   /* ---------- Excel downloads (.xlsx) ---------- */
+  /* sheet names, headings and labels in the language of the app (names of clients and suppliers are left as written) */
+  const xlsxIn = (sheets) => Xlsx.workbook(sheets.map((sh) => ({ name: I18n.t(sh.name).replace(/[\\/?*\[\]:]/g, ' ').slice(0, 31), rows: sh.rows.map((row, i) => row.map((c) => (typeof c === 'string' && (i === 0 || c.length < 24) ? I18n.t(c) : c))) })));
   function sheetOf(kind) {
     const rows = [['Document', 'Contact', 'Date', 'Due', 'Total', 'Paid', 'Pending', 'Status']];
     S.visible(kind).forEach((r) => rows.push([r.doc, S.contactName(r.contactId), r.date, r.due, r.total, S.paidOf(kind, r.id), S.pendingOf(kind, r), S.statusOf(kind, r)]));
@@ -244,7 +246,7 @@
     S.visibleExpenses().forEach((e) => exps.push([e.no || '', e.date, e.category, e.amount, e.status, e.note || '', e.ref || '', nameOf(e.by)]));
     const cons = [['Name', 'Type', 'Phone', 'Email']];
     st().contacts.forEach((c) => cons.push([c.name, c.type || '', c.phone || c.mobile || '', c.email || '']));
-    return Xlsx.workbook([{ name: 'Receivables', rows: sheetOf('receivables') }, { name: 'Payables', rows: sheetOf('payables') }, { name: 'Payments', rows: pays }, { name: 'Expenses', rows: exps }, { name: 'Contacts', rows: cons }]);
+    return xlsxIn([{ name: 'Receivables', rows: sheetOf('receivables') }, { name: 'Payables', rows: sheetOf('payables') }, { name: 'Payments', rows: pays }, { name: 'Expenses', rows: exps }, { name: 'Contacts', rows: cons }]);
   }
 
   views.sync = () => {
@@ -359,7 +361,7 @@
       ${S.isAccount() ? '' : `<div class="card"><h3>Try the app</h3><p class="muted">Fill the app with example contacts, invoices, bills, payments and expenses. This replaces everything on this device. Afterwards sign in as Admin with PIN 1234 (Ahmed 1111, Fatima 2222).</p><button class="btn ghost" data-act="sample">Load sample data</button></div>
       <div class="card"><button class="btn danger" data-act="reset">Erase all data on this device</button></div>`}`;
   }
-  views.settings = () => (S.isAdmin() ? adminSettings() : myAccountCard());
+  views.settings = () => '<div class="card"><h3>Language</h3><p class="muted">Choose the language of the app. You can change it again at any time.</p>' + I18n.picker() + '</div>' + (S.isAdmin() ? adminSettings() : myAccountCard());
 
   views.more = () => {
     const items = [
@@ -458,7 +460,7 @@
   }
   function whatsapp(contactId, pending, doc) {
     const c = S.contact(contactId); if (!c || !c.phone) return toast('Add a phone number to this contact first.', true);
-    const msg = `Hello ${c.name}, this is a friendly reminder from ${st().settings.company}: ${S.moneyText(pending)} is pending${doc ? ' on ' + doc : ''}. Thank you.`;
+    const msg = I18n.t(`Hello ${c.name}, this is a friendly reminder from ${st().settings.company}: ${S.moneyText(pending)} is pending${doc ? ' on ' + doc : ''}. Thank you.`);
     const num = Scan.waNumber(c.phone, st().settings.countryCode);
     if (!num) return toast('The phone number for ' + c.name + ' (' + c.phone + ') does not look right. Edit the contact and write it like 0501234567 or +966501234567.', true);
     openWhatsApp(num, msg);
@@ -501,7 +503,7 @@
     const setup = !S.hasAdminPin(), users = st().team;
     if (!users.some((u) => u.id === lockPick)) lockPick = (users.find((u) => u.id === st().me) || users[0]).id;
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'];
-    $('#lock').innerHTML = '<div class="lockbox"><h2>LedgerFlow</h2><p class="muted center">' + esc(st().settings.company) + '</p>' +
+    $('#lock').innerHTML = '<div class="lockbox"><h2>LedgerFlow</h2><p class="muted center">' + esc(st().settings.company) + '</p>' + I18n.picker() +
       (setup ? '<p class="center">' + (setupFirst === null ? 'Welcome. Create a PIN for the admin account (4 to 6 digits).' : 'Enter the same PIN again to confirm.') + '</p>'
         : mine ? '<p class="center"><b>' + esc(S.user().name) + '</b><br><span class="muted">Enter your PIN</span></p>'
         : '<label>Who is signing in?</label><select id="lock-user">' + opts(users.map((u) => ({ v: u.id, t: u.name + (u.blocked ? ' (blocked)' : '') })), lockPick) + '</select>') +
@@ -990,7 +992,7 @@
     'remind-contact': (el) => whatsapp(el.dataset.id, contactBalance(el.dataset.id).rec),
 
     'excel-all': () => guard(() => download('ledgerflow-all-data-' + S.today() + '.xlsx', excelAll())),
-    'rep-xlsx': (el) => guard(() => download('ledgerflow-' + el.dataset.kind + '-report-' + S.today() + '.xlsx', Xlsx.workbook([{ name: el.dataset.kind === 'receivables' ? 'Receivables' : 'Payables', rows: sheetOf(el.dataset.kind) }]))),
+    'rep-xlsx': (el) => guard(() => download('ledgerflow-' + el.dataset.kind + '-report-' + S.today() + '.xlsx', xlsxIn([{ name: el.dataset.kind === 'receivables' ? 'Receivables' : 'Payables', rows: sheetOf(el.dataset.kind) }]))),
     backup: () => download('ledgerflow-backup-' + S.today() + '.json', S.exportAll(), 'application/json'),
     sample: () => { if (confirm('Replace ALL data on this device with sample data?')) { S.loadSample(); location.hash = '#home'; showLock(); toast('Sample data loaded. Sign in as Admin with PIN 1234.'); } },
     reset: () => { if (confirm('Erase ALL data on this device? This cannot be undone. Download a backup first.')) { S.reset(); showLock(); toast('All data erased.'); } },
@@ -1136,6 +1138,7 @@
   }
   window.addEventListener('hashchange', () => render());
   $('#back').addEventListener('click', () => { location.hash = '#home'; });
+  $('#langbtn').addEventListener('click', () => modal('<h3>Language</h3>' + I18n.picker()));
   $('#who').addEventListener('click', () => { if (S.signedIn() && confirm('Sign out ' + S.user().name + '?')) { S.signOut(); showLock(); } });
 
   /* Android hardware back key: close a dialog first, then go home, then leave the app */
