@@ -260,27 +260,31 @@
 
   /* every attachment the signed-in person may see (invoices of expenses, files on receivables and payables, payment slips),
      in one .zip with an index.xlsx that lists them: easy to hand to an accountant or to upload to another system */
-  async function attachmentsZip() {
+  function collectAttachments() {
     if (!S.can('export')) throw new Error('You do not have permission to export data.');
-    const used = new Set(), items = [];
+    const used = new Set(), items = [], pathOf = new Map();
     const clean = (t) => String(t == null ? '' : t).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
     const extOf = (name, mime) => { const m = /\.([A-Za-z0-9]{2,5})$/.exec(name || ''); if (m) return '.' + m[1].toLowerCase(); return ({ 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'text/plain': '.txt', 'text/csv': '.csv' })[mime] || ''; };
-    const add = (folder, parts, url, name, meta) => {
+    const add = (folder, parts, url, name, meta, key) => {
       const b = dataUrlBlob(url); if (!b) return;
       const ext = extOf(name, b.type); let base = parts.map(clean).filter(Boolean).join('_') || 'file', file = folder + '/' + base + ext, n = 2;
       while (used.has(file.toLowerCase())) file = folder + '/' + base + '_' + n++ + ext;
-      used.add(file.toLowerCase()); items.push({ file, blob: b, meta });
+      used.add(file.toLowerCase()); items.push({ file, blob: b, meta }); if (key) pathOf.set(key, file);
     };
-    S.visibleExpenses().forEach((e) => e.invoice && add('Expenses', [e.date, e.no, e.category, nameOf(e.by)], e.invoice, e.invoiceName, ['Expense', e.date, e.no || '', e.category, e.amount, e.status, nameOf(e.by)]));
+    S.visibleExpenses().forEach((e) => e.invoice && add('Expenses', [e.date, e.no, e.category, nameOf(e.by)], e.invoice, e.invoiceName, ['Expense', e.date, e.no || '', e.category, e.amount, e.status, nameOf(e.by)], 'expenses:' + e.id));
     ['receivables', 'payables'].forEach((kind) => S.visible(kind).forEach((r) => {
       const who = S.contactName(r.contactId), lab = kind === 'receivables' ? 'Receivable' : 'Payable', dir = kind === 'receivables' ? 'Receivables' : 'Payables';
-      if (r.attachment) add(dir, [r.date, r.doc, who], r.attachment, r.attachmentName, [lab, r.date, r.doc, who, r.total, S.statusOf(kind, r), r.by ? nameOf(r.by) : '']);
+      if (r.attachment) add(dir, [r.date, r.doc, who], r.attachment, r.attachmentName, [lab, r.date, r.doc, who, r.total, S.statusOf(kind, r), r.by ? nameOf(r.by) : ''], kind + ':' + r.id);
       if (r.invoice) add(dir, [r.date, r.doc, who, 'invoice'], r.invoice, r.invoiceName, [lab, r.date, r.doc, who, r.total, S.statusOf(kind, r), r.by ? nameOf(r.by) : '']);
     }));
     const vis = { receivables: new Set(S.visible('receivables').map((r) => r.id)), payables: new Set(S.visible('payables').map((r) => r.id)) };
     st().payments.filter((p) => p.slip && vis[p.kind] && vis[p.kind].has(p.recordId)).forEach((p) => {
-      add('Payment slips', [p.date, p.no, S.contactName(p.contactId)], p.slip, p.slipName, ['Payment slip', p.date, p.no, S.contactName(p.contactId), p.amount, p.kind === 'receivables' ? 'Received' : 'Paid', nameOf(p.by)]);
+      add('Payment slips', [p.date, p.no, S.contactName(p.contactId)], p.slip, p.slipName, ['Payment slip', p.date, p.no, S.contactName(p.contactId), p.amount, p.kind === 'receivables' ? 'Received' : 'Paid', nameOf(p.by)], 'payments:' + p.id);
     });
+    return { items, pathOf };
+  }
+  async function attachmentsZip(extra) {
+    const { items } = collectAttachments();
     if (!items.length) throw new Error('No attachments to download yet.');
     const index = [['File', 'Type', 'Date', 'Number', 'Contact / category', 'Amount', 'Status', 'Entered by']].concat(items.map((x) => [x.file].concat(x.meta)));
     const files = [{ name: 'index.xlsx', data: new Uint8Array(await xlsxIn([{ name: 'Files', rows: index }]).arrayBuffer()) }];
@@ -298,21 +302,21 @@
     return xlsxIn([{ name: 'Receivables', rows: sheetOf('receivables') }, { name: 'Payables', rows: sheetOf('payables') }, { name: 'Payments', rows: pays }, { name: 'Expenses', rows: exps }, { name: 'Contacts', rows: cons }]);
   }
 
+  const IMP_LABEL = { receivables: 'Receivables', payables: 'Payables', payments: 'Payments', expenses: 'Expenses', contacts: 'Contacts' };
   views.sync = () => {
     const b = st().batches;
     return `
-      <div class="card"><h3>Import from Excel / CSV</h3>
-        <p class="muted">Export a CSV from your desktop accounting software (in Excel: Save As → CSV). Map the columns once; every row is checked and shown for review before anything changes.</p>
-        <label>What are you importing?</label>
-        <select id="imp-entity">${opts(Object.keys(Sync.ENTITIES).map((k) => ({ v: k, t: Sync.ENTITIES[k].label })))}</select>
-        <label>CSV file</label><input type="file" id="imp-file" accept=".csv,text/csv">
+      <div class="card"><h3>Bring in your Excel files</h3>
+        <p class="muted">Choose your files exactly as they are: Excel, CSV, or a ZIP with sheets and scanned invoices together. LedgerFlow works out the columns by itself, whatever the program they came from. Nothing is changed until you press Import.</p>
+        <input type="file" id="imp-file" multiple accept=".xlsx,.xlsm,.csv,.tsv,.txt,.zip,.pdf,image/*">
         <div id="imp-area"></div>
       </div>
-      <div class="card"><h3>Export for desktop software</h3>
-        <p class="muted">Writes a CSV with UTF-8 BOM and Windows line endings so Excel opens it cleanly. Uses your saved import column names when available.</p>
-        <div class="btnrow">${Object.keys(Sync.ENTITIES).map((k) => `<button class="btn ghost" data-act="export" data-e="${k}">${Sync.ENTITIES[k].label}</button>`).join('')}</div>
+      <div class="card"><h3>Export in your own format</h3>
+        <p class="muted">The columns come out in the same order and with the same names as in the files you imported. Scanned invoices and slips are listed in an "Attachment file" column.</p>
+        <div class="btnrow">${Importer.ENTITIES.map((k) => `<button class="btn ghost" data-act="export" data-e="${k}">${IMP_LABEL[k]}</button>`).join('')}</div>
+        <div class="btnrow"><button class="btn" data-act="export-all">Everything (Excel)</button><button class="btn ghost" data-act="export-bundle">Everything + files (ZIP)</button></div>
       </div>
-      <div class="card"><h3>Import history</h3>${b.length ? b.map((x) => `<div class="row"><div><b>${esc(Sync.ENTITIES[x.entity].label)}</b><small>${new Date(x.at).toLocaleString()} · ${esc(x.file)}</small></div><small class="right">${x.counts.NEW} new · ${x.counts.UPDATE} upd · ${x.counts.SKIP} skip · ${x.counts.ERROR} err</small></div>`).join('') : '<p class="muted">No imports yet.</p>'}</div>`;
+      <div class="card"><h3>Import history</h3>${b.length ? b.map((x) => `<div class="row"><div><b>${esc(I18n.t(IMP_LABEL[x.entity] || String(x.entity)))}</b><small>${new Date(x.at).toLocaleString()} · ${esc(x.file)}</small></div><small class="right">${x.counts.NEW} new · ${x.counts.UPDATE} upd · ${x.counts.SKIP} skip · ${x.counts.ERROR} err</small></div>`).join('') : '<p class="muted">No imports yet.</p>'}</div>`;
   };
 
   /* ---------- Live Sync: phones, the office computer and the shared server ---------- */
@@ -654,20 +658,29 @@
 
   /* ---------- Sync Center import flow ---------- */
   let imp = null;
-  function onFile(file) {
-    const entity = $('#imp-entity').value; const reader = new FileReader();
-    reader.onload = () => {
-      const rows = Sync.parseCSV(String(reader.result));
-      if (rows.length < 2) return toast('That file has no data rows.', true);
-      imp = { entity, file: file.name, headers: rows[0], rows: rows.slice(1) };
-      const def = Sync.ENTITIES[entity];
-      const saved = st().profiles.find((p) => p.entity === entity);
-      const guess = (f) => { const label = ((saved && saved.headers && saved.headers[f]) || def.fields[f]).toLowerCase(); const i = imp.headers.findIndex((h) => h.trim().toLowerCase() === label || h.trim().toLowerCase() === f.toLowerCase()); return i; };
-      $('#imp-area').innerHTML = `<h4>Match the columns</h4>` + Object.keys(def.fields).map((f) => `<label>${def.fields[f]}${def.required.includes(f) ? ' *' : ''}</label><select data-map="${f}">${opts([{ v: '', t: '— none —' }].concat(imp.headers.map((h, i) => ({ v: String(i), t: h || 'Column ' + (i + 1) }))), String(guess(f) >= 0 ? guess(f) : ''))}</select>`).join('') + `<div class="btnrow"><button class="btn" data-act="stage">Review rows</button></div><div id="stage-out"></div>`;
-    };
-    reader.readAsText(file);
+  const FIELD_TXT = (f) => I18n.t(Importer.FIELD_LABEL[f] || f);
+  async function onImportFiles(files) {
+    const area = $('#imp-area'); imp = null; area.innerHTML = '<p class="muted">Reading your files…</p>';
+    try {
+      const res = await Importer.analyze(files, S); imp = { res };
+      const sheets = res.sheets.map((sh) => {
+        if (!sh.entity) return `<div class="row"><div><b>${esc(sh.file)}${sh.sheet ? ' / ' + esc(sh.sheet) : ''}</b><small>${esc(I18n.t(sh.problem || 'I could not tell what this sheet holds.'))}</small></div></div>`;
+        const c = sh.counts, cols = sh.columns.filter((x) => x.field).map((x) => `${esc(x.header)} → ${esc(FIELD_TXT(x.field))}`).join(' · ');
+        const bad = sh.rows.filter((r) => r.action === 'ERROR').slice(0, 5).map((r) => `<small>${esc('Line ' + r.line)}: ${esc(I18n.t(r.error))}</small>`).join('');
+        return `<div class="row" style="display:block"><b>${esc(sh.file)}${sh.sheet ? ' / ' + esc(sh.sheet) : ''}</b> · ${esc(I18n.t(IMP_LABEL[sh.entity]))}<br>
+          <span class="chip open">${c.NEW} new</span> <span class="chip partial">${c.UPDATE} update</span> <span class="chip paid">${c.SKIP} skip</span> <span class="chip overdue">${c.ERROR} error</span><br>
+          <small class="muted">${esc(cols)}</small>${bad ? '<br>' + bad : ''}</div>`;
+      }).join('');
+      const doing = res.sheets.reduce((n, sh) => n + sh.counts.NEW + sh.counts.UPDATE, 0) + res.links.length;
+      area.innerHTML = '<h4>' + I18n.t('What I found') + '</h4>' + sheets +
+        (res.links.length ? `<p>${esc(res.links.length + ' file(s) will be attached to their invoice or expense.')}</p>` : '') +
+        (res.unmatched.length ? `<p class="muted">${esc(res.unmatched.length + ' file(s) could not be matched to anything: ' + res.unmatched.slice(0, 5).join(', '))}</p>` : '') +
+        (res.notes || []).map((n) => `<p class="muted">${esc(I18n.t(n))}</p>`).join('') +
+        `<div class="btnrow"><button class="btn" data-act="import-go" ${doing ? '' : 'disabled'}>Import</button></div><p class="muted">Importing the same file again changes nothing.</p>`;
+    } catch (e) { area.innerHTML = ''; toast(e.message || String(e), true); }
   }
-  function currentMapping() { const m = {}; document.querySelectorAll('[data-map]').forEach((s) => (m[s.dataset.map] = s.value)); return m; }
+  const exportBook = (list, attFile) => Xlsx.workbook(list.map((k) => ({ name: IMP_LABEL[k], rows: Importer.exportRows(k, S, attFile) })));
+  const attYes = (k, o) => (o.attachment || o.invoice || o.slip ? 'Yes' : '');
 
   /* ---------- actions ---------- */
   /* ---------- optional bank slip ---------- */
@@ -1051,7 +1064,14 @@
     backup: () => download('ledgerflow-backup-' + S.today() + '.json', S.exportAll(), 'application/json'),
     sample: () => { if (confirm('Replace ALL data on this device with sample data?')) { S.loadSample(); location.hash = '#home'; showLock(); toast('Sample data loaded. Sign in as Admin with PIN 1234.'); } },
     reset: () => { if (confirm('Erase ALL data on this device? This cannot be undone. Download a backup first.')) { S.reset(); showLock(); toast('All data erased.'); } },
-    export: (el) => download('ledgerflow-' + el.dataset.e + '-' + S.today() + '.csv', Sync.exportCSV(el.dataset.e, st().profiles.find((p) => p.entity === el.dataset.e)), 'text/csv'),
+    export: (el) => guard(() => { if (!S.can('export')) throw new Error('You do not have permission to export data.'); download('ledgerflow-' + el.dataset.e + '-' + S.today() + '.xlsx', exportBook([el.dataset.e], attYes)); }),
+    'export-all': () => guard(() => { if (!S.can('export')) throw new Error('You do not have permission to export data.'); download('ledgerflow-everything-' + S.today() + '.xlsx', exportBook(Importer.ENTITIES, attYes)); }),
+    'export-bundle': () => guard(async () => {
+      toast('Preparing the ZIP…'); const { items, pathOf } = collectAttachments();
+      const files = [{ name: 'ledgerflow-data.xlsx', data: new Uint8Array(await exportBook(Importer.ENTITIES, (k, o) => pathOf.get(k + ':' + o.id) || '').arrayBuffer()) }];
+      for (const x of items) files.push({ name: x.file, data: new Uint8Array(await x.blob.arrayBuffer()) });
+      await saveFile('ledgerflow-everything-' + S.today() + '.zip', Xlsx.zipFiles(files)); toast(items.length + ' files in the ZIP.');
+    }),
     'live-connect': () => { liveConnectNow(); },
     'live-sync-now': () => { Live.sync().then(() => { render(true); toast(st().live.lastError || 'Synced.', !!st().live.lastError); }); },
     'live-disconnect': () => { if (confirm('Disconnect this device? Its data stays on the phone but stops syncing.')) { Live.disconnect(); render(); toast('Disconnected.'); } },
@@ -1059,21 +1079,12 @@
     'live-revoke': (el) => { if (!confirm('Remove this device? It will lose access to the server.')) return; Live.revoke(el.dataset.id).then(() => Live.loadAdmin(true)).then(() => { render(true); toast('Device removed.'); }).catch((e) => toast(e.message, true)); },
     'live-resolve': (el) => { Live.resolve(el.dataset.id, el.dataset.keep).then(() => Live.loadAdmin(true)).then(() => { render(true); toast('Saved.'); }).catch((e) => toast(e.message, true)); },
     'live-clear-rejected': () => { Live.clearRejected(); render(true); },
-    stage: () => guard(() => {
-      const mapping = currentMapping(); const def = Sync.ENTITIES[imp.entity];
-      const miss = def.required.filter((f) => mapping[f] === '');
-      if (miss.length) throw new Error('Map the required columns: ' + miss.map((f) => def.fields[f]).join(', '));
-      imp.staged = Sync.stage(imp.entity, imp.headers, imp.rows, mapping); imp.mapping = mapping;
-      const c = { NEW: 0, UPDATE: 0, SKIP: 0, ERROR: 0 }; imp.staged.forEach((r) => c[r.action]++);
-      $('#stage-out').innerHTML = `<h4>Review</h4><p><span class="chip open">${c.NEW} new</span> <span class="chip partial">${c.UPDATE} update</span> <span class="chip paid">${c.SKIP} skip</span> <span class="chip overdue">${c.ERROR} error</span></p>` +
-        imp.staged.filter((r) => r.action === 'ERROR').slice(0, 20).map((r) => `<div class="row"><small>Line ${r.line}: ${esc(r.error)}</small></div>`).join('') +
-        `<div class="btnrow"><button class="btn" data-act="apply" ${c.NEW + c.UPDATE ? '' : 'disabled'}>Apply ${c.NEW + c.UPDATE} change(s)</button></div><p class="muted">Rows with errors are skipped. Re-uploading the same file changes nothing.</p>`;
-    }),
-    apply: () => guard(() => {
-      const c = Sync.apply(imp.entity, imp.staged, imp.file);
-      const headers = {}; Object.keys(imp.mapping).forEach((f) => { if (imp.mapping[f] !== '') headers[f] = imp.headers[Number(imp.mapping[f])]; });
-      const profiles = st().profiles.filter((p) => p.entity !== imp.entity); profiles.push({ entity: imp.entity, headers }); st().profiles = profiles; S.save();
-      toast(`Applied: ${c.NEW} new, ${c.UPDATE} updated.`); imp = null; render();
+    'import-go': () => guard(async () => {
+      if (!imp) return; const btn = document.querySelector('[data-act="import-go"]'); if (btn) btn.disabled = true;
+      const r = await Importer.apply(imp.res, S, Attach.toPdf); imp = null;
+      const parts = ['receivables', 'payables', 'payments', 'expenses', 'contacts'].filter((k) => r[k]).map((k) => r[k] + ' ' + I18n.t(IMP_LABEL[k]));
+      if (r.updated) parts.push(r.updated + ' ' + I18n.t('updated')); if (r.attached) parts.push(r.attached + ' ' + I18n.t('files attached'));
+      toast((parts.join(', ') || I18n.t('Nothing new to import.')) + (r.errors ? ' · ' + r.errors + ' ' + I18n.t('problems') : '')); render();
     })
   };
 
@@ -1158,8 +1169,7 @@
     if (/^exp-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
     if (/^rec-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onRecordFile(e.target.files[0]); else recAtt = null; }
     if (/^slip-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
-    if (e.target.id === 'imp-file' && e.target.files[0]) onFile(e.target.files[0]);
-    if (e.target.id === 'imp-entity') { $('#imp-area').innerHTML = ''; $('#imp-file').value = ''; imp = null; }
+    if (e.target.id === 'imp-file' && e.target.files.length) onImportFiles([...e.target.files]);
     if (e.target.id === 'restore-file' && e.target.files[0]) {
       const rd = new FileReader();
       rd.onload = () => guard(() => { if (confirm('Replace all data on this device with this backup?')) { S.importAll(String(rd.result)); showLock(); toast('Backup restored. Sign in again.'); } });
