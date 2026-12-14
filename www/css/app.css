@@ -84,7 +84,7 @@ body{max-width:430px;margin:0 auto;min-height:100vh;background:var(--bg);box-sha
 .wa{width:36px;height:36px;border-radius:50%;border:0;background:#25d366;color:#fff;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer;padding:0}
 .lock{position:fixed;inset:0;background:var(--bg);z-index:100;overflow:auto;display:flex;justify-content:center}
 .lock[hidden]{display:none}
-.lockbox{width:100%;max-width:340px;padding:40px 24px}
+.lockbox{width:100%;max-width:340px;padding:32px 24px;margin:auto}
 .lockbox h2{text-align:center;color:var(--em);margin:0;font-size:26px}
 .center{text-align:center}
 .dots{text-align:center;font-size:26px;letter-spacing:8px;min-height:40px;margin:14px 0 2px}
@@ -141,3 +141,22 @@ input,select,textarea{font-size:16px} /* 16px stops iPhone zooming into a field 
 .attach{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 8px}.attach .btn{flex:1 1 calc(50% - 8px);display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;cursor:pointer;text-decoration:none}.attach .wa{color:#128c7e;border-color:#128c7e}
 .btn.danger{color:#b91c1c;border-color:#b91c1c}
 .otpbox{margin:6px 0}.otpbox[hidden]{display:none}.otpbox .muted{margin:6px 0}
+
+/* language chooser */
+.langs{display:flex;gap:8px;justify-content:center;margin:12px 0 14px}
+.langbtn{flex:1;min-height:42px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;font-weight:600;font-size:15px;font-family:inherit;cursor:pointer}
+.langbtn.on{background:var(--em);border-color:var(--em);color:#fff}
+.langask{text-align:center;margin:10px 0 0;font-size:13px;color:var(--mut)}
+.langtop{margin-inline-start:auto;font-size:20px}
+/* right-to-left (Urdu, Arabic) */
+body.rtl{font-family:system-ui,-apple-system,"Segoe UI","Noto Naskh Arabic","Noto Nastaliq Urdu","Geeza Pro","Arabic Typesetting",Tahoma,sans-serif}
+body.rtl #back svg,body.rtl .mback svg{transform:scaleX(-1)}
+body.rtl .right{text-align:left}
+body.rtl .list{padding-left:0;padding-right:20px}
+body.rtl .tip,body.rtl .fu,body.rtl .notice{border-left:0;border-right:4px solid var(--em)}
+body.rtl .notice{border-right-color:var(--amb)}
+body.rtl .fu-tag{margin-left:0;margin-right:4px}
+body.rtl .stat.tap::after{right:auto;left:12px;transform:translateY(-50%) scaleX(-1)}
+body.rtl .receipt table{text-align:right}
+body.rtl input[type=tel],body.rtl input[type=email],body.rtl input[type=number],body.rtl input[inputmode=numeric]{direction:ltr;text-align:right}
+body.rtl .pad,body.rtl .dots{direction:ltr}

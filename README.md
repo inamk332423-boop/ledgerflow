@@ -78,3 +78,9 @@ The app can share data between phones and with your desktop accounting software.
 - `server/` is the sync server (Node 22.13+, no packages): `npm run server`
 - `connector/` runs on the office PC and syncs through CSV files or a SQLite database: `npm run connector`
 - `npm test` runs the automated tests for both
+
+## Languages
+
+The app works in English, Urdu (اردو) and Arabic (العربية). The login page asks for the language first; it is remembered, and can be changed any time from the 🌐 button at the top or under Settings. Urdu and Arabic run right to left.
+
+All text is translated from `www/js/i18n-data.js`, which is generated from the word lists in `tools/i18n-words-*.py` (run `python3 tools/build-i18n.py` after editing them). Text that is not in the lists simply stays in English, so new screens never break; add their sentences to a word list to translate them. `{0}` in a sentence stands for a name or a number.
