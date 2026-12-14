@@ -5,7 +5,8 @@
     const { $, esc, modal, closeModal, toast, render, opts, fd } = h;
     const st = () => S.state;
     const acc = () => st().live.account;
-    let mode = '';        /* '' = the normal PIN pad; otherwise welcome | login | signup | choose */
+    let phoneOnly = false; /* this visit: the person chose to open the data already stored on this phone (no account) */
+    let mode = '';        /* '' = the first screen (login, or the PIN pad when logged in); otherwise login | signup | choose */
     let pending = null;   /* log-in details while the person chooses between two companies */
     let busy = false;
 
@@ -24,27 +25,24 @@
       const l = st().live;
       let m = mode;
       if (!m && acc() && !l.token) m = 'login';
-      if (!m && !acc() && !l.token && !S.hasAdminPin() && !st().localOnly) m = 'welcome';
+      /* nobody is logged in with a company account: the first screen is the login page */
+      if (!m && !acc() && !l.token && !phoneOnly) m = 'login';
       if (!m) return null;
       const note = '<div class="err" id="acc-msg">' + esc(message || '') + '</div>';
-      const back = acc() && !l.token ? '' : link('acc-back', 'Back');
+      const legacy = !acc() && (S.hasAdminPin() || st().localOnly || hasWork()); /* this phone already holds phone-only data */
       let body = '';
-      if (m === 'welcome') {
-        body = '<p class="center">Manage receivables, payables and expenses with your team.</p>' +
-          '<button class="btn wide" data-act="acc-login">Log in</button>' +
-          '<button class="btn ghost wide" data-act="acc-signup">Create company account</button>' + note +
-          '<div class="center">' + (S.hasAdminPin() || st().localOnly ? link('acc-back', 'Back') : link('acc-local', 'Use on this phone only, without an account')) + '</div>';
-      } else if (m === 'login') {
+      if (m === 'login') {
         body = '<form data-submit="acc-login">' + mobileField(acc() ? '+' + acc().mobile : '') + pinField('pin', 'PIN (6 digits)') + serverField() +
           '<button class="btn wide">Log in</button></form>' + note +
-          '<p class="muted center">Staff: your admin gives you the PIN. Forgot it? Ask your admin to reset it.</p>' +
-          '<div class="center">' + (back || link('acc-forget', 'Remove this account from this phone')) + ' ' + link('acc-signup', 'Create company account') + '</div>';
+          '<p class="muted center">Your user name is your mobile number. Your password is your 6-digit PIN. Staff: your admin gives you both. Forgot the PIN? Ask your admin to reset it.</p>' +
+          '<div class="center">' + (acc() ? link('acc-forget', 'Remove this account from this phone') + ' ' : '') + link('acc-signup', 'Create company account') + '</div>' +
+          (legacy ? '<div class="center">' + link('acc-local-open', 'Open the data already on this phone (no account)') + '</div>' : '');
       } else if (m === 'signup') {
         body = '<form data-submit="acc-signup">' + field('company', 'Company name') + field('name', 'Your name', 'autocomplete="name"') + mobileField() +
           field('email', 'E-mail', 'type="email" autocomplete="email" autocapitalize="off"') + otpBlock() + pinField('pin', 'Make a PIN (6 digits)') + pinField('pin2', 'Repeat the PIN') +
           (!acc() && hasWork() ? '<label class="chk"><input type="checkbox" name="carry"> Copy the records already on this phone into the new company</label>' : '') +
           serverField() + '<button class="btn wide">Create company</button></form>' + note +
-          '<p class="muted center">You become the admin. Only you can add people to your company.</p><div class="center">' + (back || link('acc-login', 'Log in instead')) + '</div>';
+          '<p class="muted center">You become the admin. Only you can add people to your company.</p><div class="center">' + link('acc-login', 'Log in instead') + '</div>';
       } else if (m === 'choose') {
         body = '<p class="center">Which company?</p>' + pending.choose.map((c) => '<button class="btn ghost wide" data-act="acc-pick" data-id="' + esc(c.orgId) + '">' + esc(c.company) + '</button>').join('') + note + '<div class="center">' + link('acc-login', 'Back') + '</div>';
       }
@@ -108,7 +106,7 @@
     const permsOf = (keys) => { const o = {}; keys.forEach((k) => { o[k] = 1; }); return o; };
 
     const actions = {
-      'acc-open': () => go('welcome'),
+      'acc-open': () => { phoneOnly = false; go('login'); },
       'acc-login': () => go('login'),
       'acc-signup': () => go('signup'),
       'otp-send': (el) => {
@@ -122,7 +120,7 @@
         }).catch((e) => { msg.textContent = e.message; el.disabled = false; });
       },
       'acc-back': () => { mode = ''; if (S.signedIn()) { h.hideLock(); render(); } else h.showLock(); },
-      'acc-local': () => { st().localOnly = true; S.saveQuiet(); mode = ''; h.showLock(); },
+      'acc-local-open': () => { phoneOnly = true; mode = ''; h.showLock(); },
       'acc-relogin': () => { S.signOut(); go('login'); },
       'acc-forget': () => { if (!confirm('Remove this account and its records from this phone? Anything not yet sent is lost.')) return; mode = ''; S.leaveAccount(); h.showLock(); },
       'acc-pick': (el) => run('Logging in…', async () => finished(await Live.login(pending.server, Object.assign({}, pending.data, { orgId: el.dataset.id }), confirmReplace))),
