@@ -15,7 +15,7 @@
     const otpBlock = () => '<div class="otpbox"><button type="button" class="btn ghost sm" data-act="otp-send">Send a code by SMS</button>' +
       '<p class="muted otp-msg">A 6-digit code is sent to this mobile number to confirm that it is real.</p>' +
       field('otp', 'Code from the SMS', 'inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 digits"') + '</div>';
-    const serverField = () => '<details class="adv"><summary>Server settings</summary>' + field('server', 'Server address', 'autocapitalize="off" autocorrect="off" value="' + esc(st().live.serverUrl) + '"') + '</details>';
+    const serverField = () => S.lockedServer ? '<input type="hidden" name="server" value="' + esc(S.lockedServer) + '">' : '<details class="adv"><summary>Server settings</summary>' + field('server', 'Server address', 'autocapitalize="off" autocorrect="off" value="' + esc(st().live.serverUrl) + '"') + '</details>';
     const link = (act, label) => '<button type="button" class="linkbtn" data-act="' + act + '">' + label + '</button>';
     const hasWork = () => ['contacts', 'receivables', 'payables', 'payments', 'expenses'].some((c) => st()[c].length);
 

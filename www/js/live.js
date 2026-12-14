@@ -67,6 +67,7 @@
 
   /* ---- talking to the server ---- */
   function normalizeUrl(u) {
+    if (S.lockedServer) return S.lockedServer; /* the APK cannot be pointed anywhere else */
     u = String(u || '').trim().replace(/\/+$/, '');
     if (!u) throw new Error('Enter the server address.');
     if (!/^https?:\/\//i.test(u)) u = (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:|$)/i.test(u) ? 'http://' : 'https://') + u;
