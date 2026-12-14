@@ -62,7 +62,11 @@
       if (r.choose) { mode = 'choose'; return h.showLock(); }
       mode = ''; pending = null; h.afterSignIn();
     }
-    const confirmReplace = () => confirm('The records on this phone will be replaced by the company\'s records. Anything not yet sent from this phone is lost. Continue?');
+    /* this phone holds records the company does not have: first choice is to add them to the company, so nothing is lost */
+    const confirmReplace = (isAdmin) => {
+      if (isAdmin && confirm('This phone holds records that are not in the company yet. Add them to the company so that nothing is lost?')) return 'carry';
+      return confirm('The records on this phone will be replaced by the company\'s records. A backup file of this phone\'s records is saved first. Continue?') ? 'replace' : false;
+    };
 
     /* ---- sharing log-in details with a new person ---- */
     let shareText = '', shareTo = '';
@@ -122,7 +126,12 @@
       'acc-back': () => { mode = ''; if (S.signedIn()) { h.hideLock(); render(); } else h.showLock(); },
       'acc-local-open': () => { phoneOnly = true; mode = ''; h.showLock(); },
       'acc-relogin': () => { S.signOut(); go('login'); },
-      'acc-forget': () => { if (!confirm('Remove this account and its records from this phone? Anything not yet sent is lost.')) return; mode = ''; S.leaveAccount(); h.showLock(); },
+      'acc-forget': () => {
+        const n = Live.unsent();
+        if (!confirm(n ? n + ' change(s) on this phone were never sent to the server and would be lost. A backup file of this phone is saved first. Remove the account anyway?' : 'Remove this account and its records from this phone?')) return;
+        if (n) Live.safety('forget');
+        mode = ''; S.leaveAccount(); h.showLock();
+      },
       'acc-pick': (el) => run('Logging in…', async () => finished(await Live.login(pending.server, Object.assign({}, pending.data, { orgId: el.dataset.id }), confirmReplace))),
       'acc-logout': () => {
         const waiting = Live.pendingCount();
@@ -176,7 +185,7 @@
         },
         'team-remove': (el) => {
           const m = st().team.find((x) => x.id === el.dataset.id); if (!m) return;
-          if (!confirm('Remove ' + m.name + ' from your team? They are logged out and can no longer log in. Their old entries stay in your records.')) return;
+          if (!confirm('Remove ' + m.name + ' from your team? They are logged out and can no longer log in. Their old entries stay in your records, still under their name.')) return;
           Live.removeUser(m.id).then(() => { S.reassignFrom(m.id); S.saveQuiet(); render(); toast(m.name + ' was removed.'); }).catch((e) => toast(e.message, true));
         },
         'free-pin': (el) => { const f = el.closest('form'), i = f && f.querySelector('[name="pin"]'); if (!i) return; i.type = 'text'; i.value = randomPin(); }

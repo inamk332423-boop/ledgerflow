@@ -25,13 +25,13 @@
   /* ---- records as the server sees them ---- */
   function listDocs(coll) {
     const s = S.state;
-    if (coll === 'settings') return [{ id: 'main', company: s.settings.company, currency: s.settings.currency, invoicePrefix: s.settings.invoicePrefix, billPrefix: s.settings.billPrefix, assignNew: s.settings.assignNew || 'creator' }];
+    if (coll === 'settings') return [{ id: 'main', company: s.settings.company, currency: s.settings.currency, invoicePrefix: s.settings.invoicePrefix, billPrefix: s.settings.billPrefix, assignNew: s.settings.assignNew || 'creator', former: s.settings.former || {} }];
     if (coll === 'categories') return [{ id: 'main', list: s.categories.slice() }];
     return s[coll];
   }
   function setDoc(coll, data) {
     const s = S.state;
-    if (coll === 'settings') { ['company', 'currency', 'invoicePrefix', 'billPrefix', 'assignNew'].forEach((k) => { if (data[k] !== undefined) s.settings[k] = data[k]; }); return; }
+    if (coll === 'settings') { ['company', 'currency', 'invoicePrefix', 'billPrefix', 'assignNew', 'former'].forEach((k) => { if (data[k] !== undefined) s.settings[k] = data[k]; }); return; }
     if (coll === 'categories') { s.categories = (data.list || []).slice(); return; }
     const arr = s[coll], i = arr.findIndex((x) => x.id === data.id);
     if (i >= 0) arr[i] = data; else arr.push(data);
@@ -170,11 +170,23 @@
       S.saveQuiet(); emit({ error: l.lastError });
     }
   }
-  function touch() { if (!L().token) return; clearTimeout(debounce); debounce = setTimeout(sync, 2000); }
+  function touch() { if (!L().token) return; emit({ queued: true }); clearTimeout(debounce); debounce = setTimeout(sync, 800); }
+  /* what the person should be told about their data: 'local' = this phone only, 'saved' = everything is on the server */
+  function status() {
+    const l = L(); if (!l.token) return { state: 'local', n: 0 };
+    const n = pendingCount();
+    if (running && n) return { state: 'syncing', n };
+    if (l.lastError) return { state: n ? 'unsaved' : 'error', n };
+    return n ? { state: 'waiting', n } : { state: 'saved', n: 0 };
+  }
+  let safetyHook = null;
+  function safetyCopy(why) { try { if (safetyHook) safetyHook(S.exportAll(), why); } catch (e) { /* the copy is a bonus; never stop the log-out for it */ } }
   function start() {
     if (started) return; started = true;
     setInterval(() => { if (L().token) sync(); }, 30000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && L().token) sync(); });
+    /* leaving the app (home button, another app, closing the tab): send whatever is waiting right now */
+    document.addEventListener('visibilitychange', () => { if (L().token && (!document.hidden || pendingCount())) sync(); });
+    window.addEventListener('pagehide', () => { if (L().token && pendingCount()) sync(); });
     window.addEventListener('online', () => { if (L().token) sync(); });
     if (L().token) sync();
   }
@@ -216,9 +228,11 @@
   async function enter(p, r, pin, carry, confirmReplace) {
     const l = L(), a = l.account;
     const same = !!a && a.userId === r.user.id && l.serverId === p.serverId;
-    if (!same && !carry && confirmReplace && hasLocalData() && !confirmReplace()) {
-      await api('POST', '/api/logout', {}, { base: p.base, token: r.token }).catch(() => {});
-      return null;
+    if (!same && !carry && confirmReplace && hasLocalData()) {
+      /* records made on this phone that the company does not have: add them to the company (admins), or keep a copy file before they are replaced */
+      const how = confirmReplace(r.user.role === 'admin');
+      if (!how) { await api('POST', '/api/logout', {}, { base: p.base, token: r.token }).catch(() => {}); return null; }
+      if (how === 'carry') carry = true; else safetyCopy('replace');
     }
     const now = S.beginAccount(r, pin, { keep: same, carry });
     if (!same) { now.cursor = 0; now.rev = {}; now.sig = {}; now.rejected = []; }
@@ -245,13 +259,18 @@
     const base = String(url || '').trim() ? (await accountServer(url)).base : L().serverUrl;
     return api('POST', '/api/otp/send', { mobile }, { base, noAuth: true });
   }
+  /* everything the company has on the server (also records of removed people), as a JSON object for an admin to keep */
+  const serverCopy = () => api('GET', '/api/export');
   async function changePin(current, pin) { await api('POST', '/api/me/pin', { current, pin }); S.setLocalPin(pin); }
   async function addUser(d) { const r = await api('POST', '/api/users', d); await sync(); return r; }
   async function removeUser(id) { const r = await api('DELETE', '/api/users/' + id); await sync(); return r; }
   async function updateUser(id, d) { const r = await api('POST', '/api/users/' + id, d); await sync(); return r; }
   async function logout() {
     await sync();
-    if (L().token && pendingCount() && !confirm('Some changes could not be sent to the server. Log out anyway and lose them?')) return false;
+    if (L().token && pendingCount()) {
+      if (!confirm('Some changes could not be sent to the server. Log out anyway and lose them?')) return false;
+      safetyCopy('logout'); /* a file with everything on this phone, in case they are needed */
+    }
     if (L().token) await api('POST', '/api/logout', {}).catch(() => {});
     adminCache = null; S.leaveAccount(); return true;
   }
@@ -270,6 +289,7 @@
 
   window.Live = {
     signup, login, logout, changePin, addUser, updateUser, removeUser, otpSend,
+    status, serverCopy, unsent: () => collect().length, safety: (why) => safetyCopy(why), onSafety: (f) => { safetyHook = f; },
     start, touch, sync, probe, connect, disconnect, loadAdmin, hasLocalData, pendingCount,
     onChange: (f) => listeners.push(f),
     cached: () => adminCache,
