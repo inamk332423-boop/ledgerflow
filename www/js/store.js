@@ -95,14 +95,16 @@
   let session = null;
   const fails = {};
 
-  function saveQuiet() { localStorage.setItem(KEY, JSON.stringify(state)); }
-  function save() { saveQuiet(); if (window.Live && window.Live.touch) window.Live.touch(); }
+  let hold = 0, dirty = false; /* a big import saves once at the end, not after every row */
+  function saveQuiet() { if (hold) { dirty = true; return; } localStorage.setItem(KEY, JSON.stringify(state)); }
+  function save() { if (hold) { dirty = true; return; } saveQuiet(); if (window.Live && window.Live.touch) window.Live.touch(); }
   function log(text) { state.activity.unshift({ id: uid(), at: new Date().toISOString(), by: state.me, text }); state.activity = state.activity.slice(0, 200); }
 
   const S = {
     get state() { return state; },
     uid, today, round2, save, saveQuiet,
     isAdmin: () => { const u = S.user(); return !!u && !u.blocked && u.role === 'admin'; },
+    batch(fn) { hold++; try { return fn(); } finally { hold--; if (!hold && dirty) { dirty = false; save(); } } },
     user: () => state.team.find((t) => t.id === state.me) || state.team[0],
     /* who made an entry: someone still in the team, or a person who was removed (their name is kept so old entries still say who they were) */
     personName: (id) => { const m = state.team.find((t) => t.id === id); if (m) return m.name; const f = (state.settings.former || {})[id]; return f ? f + ' (removed)' : (id ? '(removed)' : ''); },
@@ -238,6 +240,7 @@
       const pend = S.pendingOf(kind, rec);
       if (amount > pend) throw new Error('Amount is more than the pending balance (' + S.moneyText(pend) + ').');
       const p = { id: uid(), kind, recordId, contactId: rec.contactId, amount, date: d.date || today(), method: d.method || 'Cash', note: d.note || '', no: nextReceiptNo(), by: state.me };
+      if (d.extId) p.extId = d.extId;
       if (p.method === 'Bank') p.ref = (d.ref || '').trim();
       if (d.slip) { /* a slip can come with any method: a client may send one with a cash or transfer payment */
         if (String(d.slip).length > 2100000) throw new Error('That slip file is too large (limit 1.5 MB).');
@@ -259,6 +262,7 @@
       const amount = round2(d.amount);
       if (!(amount > 0)) throw new Error('Amount must be greater than zero.');
       const e = { id: uid(), no: nextExpenseNo(), amount, category: d.category || 'Other', date: d.date || today(), note: d.note || '', ref: String(d.ref || '').trim(), by: state.me, status: S.can('approve_expenses') ? 'approved' : 'pending' };
+      if (d.extId) e.extId = d.extId;
       if (d.invoice) {
         if (String(d.invoice).length > 2100000) throw new Error('That invoice file is too large (limit 1.5 MB).');
         e.invoice = d.invoice; e.invoiceName = d.invoiceName || 'invoice';

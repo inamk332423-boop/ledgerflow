@@ -79,6 +79,14 @@ The app can share data between phones and with your desktop accounting software.
 - `connector/` runs on the office PC and syncs through CSV files or a SQLite database: `npm run connector`
 - `npm test` runs the automated tests for both
 
+## Automatic Excel import and export
+
+Sync Center takes your files as they are, with no column matching. `www/js/importer.js` reads `.xlsx`, `.csv` (any separator, UTF-8 or old Arabic Windows encodings) and `.zip` files, finds the header row, and works out what each column means from header words in English, Arabic and Urdu and, when a header says nothing, from what is in the column. It decides whether a sheet holds invoices, bills, payments, expenses or contacts, creates missing contacts, and shows a review before anything changes. Re-importing the same file changes nothing. Old binary `.xls` files must first be saved as `.xlsx`.
+
+Scanned invoices and slips (PDF or images, loose or in the ZIP) are attached to the matching record by the document number in the file name or in a "file" column.
+
+Exports use the column names and order of the files the company imported, plus an "Attachment file" column; the "Everything + files (ZIP)" export holds the workbook and the files, and that column gives each file's path in the ZIP. `node test/importer.test.js` checks this against the sample files in `test/fixtures/` (made by `test/fixtures/make.py`).
+
 ## Languages
 
 The app works in English, Urdu (اردو) and Arabic (العربية). The login page asks for the language first; it is remembered, and can be changed any time from the 🌐 button at the top or under Settings. Urdu and Arabic run right to left.
