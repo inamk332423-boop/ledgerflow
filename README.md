@@ -87,6 +87,12 @@ Scanned invoices and slips (PDF or images, loose or in the ZIP) are attached to 
 
 Exports use the column names and order of the files the company imported, plus an "Attachment file" column; the "Everything + files (ZIP)" export holds the workbook and the files, and that column gives each file's path in the ZIP. `node test/importer.test.js` checks this against the sample files in `test/fixtures/` (made by `test/fixtures/make.py`).
 
+## Photo clean-up and WhatsApp screenshots
+
+Every photo (camera, library, file or shared) opens in a crop editor (`www/js/crop.js`) before it is attached. It finds the slip or invoice by itself, shows four corners to drag when it is not sure, straightens the perspective, removes shadows and sharpens the text (clear colour, black and white, or as photographed). "Keep original" skips all of it. `node test/crop.test.js` checks this on a synthetic photo.
+
+WhatsApp does not let other apps take its pictures, so the WhatsApp button opens WhatsApp, the person takes a screenshot of the slip, and on returning LedgerFlow offers "Add my screenshot" at once (the newest picture in the library); it is then cropped and attached to the form that was open, or offered as an expense, slip or receivable if the app was restarted. On a computer the screen can be captured directly.
+
 ## Languages
 
 The app works in English, Urdu (اردو) and Arabic (العربية). The login page asks for the language first; it is remembered, and can be changed any time from the 🌐 button at the top or under Settings. Urdu and Arabic run right to left.

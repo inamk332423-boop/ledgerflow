@@ -714,12 +714,45 @@
       '<label class="btn ghost sm" for="' + p + '-file">📁 Choose file</label><input type="file" id="' + p + '-file" name="' + name + '" class="pick" accept="*/*">' +
       '<a class="btn ghost sm wa" href="whatsapp://" data-act="wa-open" data-p="' + p + '">' + WA_SVG + ' WhatsApp</a></div>';
   }
+  /* Photos go through the crop editor first (finds the slip, straightens it, removes shadows); other files pass straight through */
+  function cropThen(file, fn, input) {
+    (window.Crop ? Crop.open(file) : Promise.resolve(file)).then((f) => { if (f) fn(f); else if (input) input.value = ''; }).catch(() => fn(file));
+  }
+  /* WhatsApp does not let other apps take its pictures. So: open the slip in WhatsApp, take a screenshot, come back, and the
+     screenshot is one tap away (it is the newest picture in the library); it is then cropped and attached like any photo. */
+  const WA_KEY = 'lf_wa_shot', WA_TARGET = { slip: () => onSlip, rec: () => onRecordFile, exp: () => onInvoice };
   function waHelp(p) {
     const info = $('#' + p + '-info'); if (!info) return;
     info.textContent = isIOS
-      ? 'WhatsApp is opening. Open the client\'s chat, tap the slip, tap Share, then Save Image or Save to Files. Come back here and choose it from Photo library or Choose file.'
-      : 'WhatsApp is opening. Open the client\'s chat, press and hold the slip, tap Share, and choose LedgerFlow. It comes back here ready to attach.';
+      ? 'WhatsApp is opening. Open the slip, then take a screenshot (side button + volume up). Come back here: your screenshot is offered at once, ready to crop.'
+      : 'WhatsApp is opening. Open the slip, then take a screenshot (power + volume down). Come back here: your screenshot is offered at once, ready to crop.';
   }
+  function waReturn() {
+    let f; try { f = JSON.parse(localStorage.getItem(WA_KEY) || 'null'); } catch (e) { f = null; }
+    if (!f || Date.now() - f.at > 45 * 60 * 1000) { localStorage.removeItem(WA_KEY); return; }
+    if (document.getElementById('wa-back')) return; localStorage.removeItem(WA_KEY);
+    const canCapture = !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia;
+    const box = document.createElement('div'); box.id = 'wa-back'; box.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px';
+    box.innerHTML = '<div class="card" style="max-width:380px;width:100%;text-align:center"><h3>Welcome back</h3><p>Did you take a screenshot of the slip? Tap below and choose it: it is the newest picture.</p>' +
+      '<label class="btn wide" for="wa-shot">📸 Add my screenshot</label><input type="file" id="wa-shot" class="pick" accept="image/*">' +
+      (canCapture ? '<button class="btn ghost wide" id="wa-cap" type="button" style="margin-top:8px">🖥️ Capture the screen</button>' : '') +
+      '<button class="btn ghost wide" id="wa-no" type="button" style="margin-top:8px">Not now</button></div>';
+    document.body.appendChild(box);
+    const got = (file) => { box.remove(); if (!file) return; const fn = WA_TARGET[f.p] && $('#' + f.p + '-info') ? WA_TARGET[f.p]() : null;
+      cropThen(file, fn || ((g) => { shared = [g]; offerShared(); })); };
+    box.querySelector('#wa-shot').addEventListener('change', (e) => got(e.target.files[0]));
+    box.querySelector('#wa-no').addEventListener('click', () => box.remove());
+    const cap = box.querySelector('#wa-cap');
+    if (cap) cap.addEventListener('click', async () => {
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true }), v = document.createElement('video'); v.srcObject = stream; await v.play(); await new Promise((r) => setTimeout(r, 400));
+        const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); stream.getTracks().forEach((t) => t.stop());
+        c.toBlob((b) => got(new File([b], 'screenshot.png', { type: 'image/png' })), 'image/png');
+      } catch (e) { toast('Could not capture the screen.', true); }
+    });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') waReturn(); });
+  window.addEventListener('pageshow', () => setTimeout(waReturn, 300));
 
   /* ---------- follow-up jobs: the admin asks a team member to chase a client for payment ---------- */
   const WA_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></svg>';
@@ -1005,7 +1038,7 @@
       else modal('<h3>' + esc(r.doc) + '</h3><p class="muted">' + esc(r.attachmentName || 'file') + '</p><div class="btnrow"><button class="btn" data-act="save-att" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Download</button><button class="btn ghost" data-act="open-record" data-kind="' + el.dataset.kind + '" data-id="' + r.id + '">Back</button></div>');
     },
     'save-att': (el) => { const r = st()[el.dataset.kind].find((x) => x.id === el.dataset.id); const b = r && dataUrlBlob(r.attachment); if (b) saveFile(r.attachmentName || 'attachment', b); },
-    'wa-open': (el) => { waHelp(el.dataset.p); setTimeout(() => { location.href = 'whatsapp://'; }, 150); },
+    'wa-open': (el) => { try { localStorage.setItem(WA_KEY, JSON.stringify({ p: el.dataset.p, at: Date.now() })); } catch (e) { /* private mode */ } waHelp(el.dataset.p); setTimeout(() => { location.href = 'whatsapp://'; }, 150); },
     'save-slip': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); const b = p && dataUrlBlob(p.slip); if (b) saveFile(p.slipName || 'slip.pdf', b); },
     'receipt-pdf': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); if (p) saveFile('receipt-' + p.no + '.pdf', receiptPdf(p)); },
     'use-ref': (el) => { const i = document.querySelector('[name="ref"]'); if (i) { i.value = el.dataset.val; $('#slip-info').textContent = 'Reference set to ' + el.dataset.val + '.'; } },
@@ -1166,9 +1199,9 @@
     if (e.target.dataset && e.target.dataset.assignId) { guard(() => { S.assign(e.target.dataset.assignKind, e.target.dataset.assignId, e.target.value); toast('Assigned.'); }); }
     if (e.target.id === 'assign-new') { st().settings.assignNew = e.target.value; S.save(); toast('Saved.'); }
     if (e.target.id === 'pay-method') { $('#bank-box').hidden = e.target.value !== 'Bank'; }
-    if (/^exp-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onInvoice(e.target.files[0]); else invoice = null; }
-    if (/^rec-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onRecordFile(e.target.files[0]); else recAtt = null; }
-    if (/^slip-(file|cam|lib)$/.test(e.target.id)) { if (e.target.files[0]) onSlip(e.target.files[0]); else { resetSlip(); } }
+    if (/^exp-(file|cam|lib)$/.test(e.target.id)) { const inp = e.target; if (inp.files[0]) cropThen(inp.files[0], onInvoice, inp); else invoice = null; }
+    if (/^rec-(file|cam|lib)$/.test(e.target.id)) { const inp = e.target; if (inp.files[0]) cropThen(inp.files[0], onRecordFile, inp); else recAtt = null; }
+    if (/^slip-(file|cam|lib)$/.test(e.target.id)) { const inp = e.target; if (inp.files[0]) cropThen(inp.files[0], onSlip, inp); else { resetSlip(); } }
     if (e.target.id === 'imp-file' && e.target.files.length) onImportFiles([...e.target.files]);
     if (e.target.id === 'restore-file' && e.target.files[0]) {
       const rd = new FileReader();
@@ -1252,15 +1285,15 @@
       '<div class="btnrow"><button class="btn" data-act="shared-expense">Add as an expense</button><button class="btn" data-act="shared-slip">Payment slip</button><button class="btn" data-act="shared-receivable">New receivable</button><button class="btn" data-act="shared-payable">New payable</button><button class="btn ghost" data-act="shared-pdf">Save as PDF</button></div>' +
       '<div class="btnrow"><button class="btn ghost" data-act="close">Cancel</button></div>');
   }
-  actions['shared-expense'] = () => { const f = shared[0]; expenseForm(); if (f) onInvoice(f); };
+  actions['shared-expense'] = () => { const f = shared[0]; expenseForm(); if (f) cropThen(f, onInvoice); };
   actions['shared-slip'] = () => {
     const rows = [];
     ['receivables', 'payables'].forEach((kind) => S.visible(kind).filter((r) => S.pendingOf(kind, r) > 0).forEach((r) => rows.push('<div class="row tap" data-act="shared-slip-pick" data-kind="' + kind + '" data-id="' + r.id + '"><div><b>' + esc(S.contactName(r.contactId)) + '</b><small>' + esc(r.doc) + ' · ' + (kind === 'receivables' ? 'receivable' : 'payable') + '</small></div><b>' + money(S.pendingOf(kind, r)) + '</b></div>')));
     modal('<h3>Attach slip to which record?</h3>' + (rows.length ? rows.join('') : '<p class="muted">No open receivables or payables.</p>') + '<div class="btnrow"><button class="btn ghost" data-act="close">Cancel</button></div>');
   };
-  actions['shared-slip-pick'] = (el) => { const f = shared[0]; recordDetail(el.dataset.kind, el.dataset.id); if (f && $('#slip-file')) onSlip(f); };
-  actions['shared-receivable'] = () => { const f = shared[0]; recordForm('receivables'); if (f) onRecordFile(f); };
-  actions['shared-payable'] = () => { const f = shared[0]; recordForm('payables'); if (f) onRecordFile(f); };
+  actions['shared-slip-pick'] = (el) => { const f = shared[0]; recordDetail(el.dataset.kind, el.dataset.id); if (f && $('#slip-file')) cropThen(f, onSlip); };
+  actions['shared-receivable'] = () => { const f = shared[0]; recordForm('receivables'); if (f) cropThen(f, onRecordFile); };
+  actions['shared-payable'] = () => { const f = shared[0]; recordForm('payables'); if (f) cropThen(f, onRecordFile); };
   actions['shared-pdf'] = () => {
     const f = shared[0]; if (!f) return;
     Attach.toPdf(f).then((r) => { const b = dataUrlBlob(r.data); if (b) saveFile(r.name, b); if (r.note) toast(r.note); }).catch((e) => toast(e.message, true));
