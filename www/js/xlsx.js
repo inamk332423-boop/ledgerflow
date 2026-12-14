@@ -5,7 +5,7 @@
   const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
   const utf8 = (s) => new TextEncoder().encode(s);
 
-  function zip(files) { /* files: [{ name, data: Uint8Array }] */
+  function zip(files, type) { /* files: [{ name, data: Uint8Array }] */
     const parts = [], central = []; let off = 0;
     const u16 = (v) => [v & 255, (v >> 8) & 255], u32 = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
     files.forEach((f) => {
@@ -17,7 +17,7 @@
     });
     const cLen = central.reduce((a, b) => a + b.length, 0);
     parts.push(...central, Uint8Array.from([0x50, 0x4B, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(cLen), ...u32(off), 0, 0]));
-    return new Blob(parts, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    return new Blob(parts, { type: type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
 
   const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
@@ -49,5 +49,6 @@
     ].concat(sheets.map((s, i) => ({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', xml: sheetXml(s.rows && s.rows.length ? s.rows : [['(no data)']]) })));
     return zip(files.map((f) => ({ name: f.name, data: utf8(f.xml) })));
   }
-  window.Xlsx = { workbook };
+  /* zipFiles: a plain .zip of [{ name, data: Uint8Array }] (names may be in any language; folders are written as 'Folder/name') */
+  window.Xlsx = { workbook, zipFiles: (files) => zip(files, 'application/zip') };
 })();

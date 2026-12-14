@@ -90,6 +90,7 @@
     const list = S.visibleExpenses().slice().reverse();
     return `
       <div class="toolbar"><span class="muted">${S.can('approve_expenses') ? 'All team expenses' : 'Your expenses'}</span><button class="btn" data-act="new-expense">+ Add expense</button></div>
+      ${list.length ? expenseButtons() : ''}
       ${list.length ? list.map((e) => `
         <div class="card row${e.invoice ? ' tap' : ''}"${e.invoice ? ' data-act="view-invoice" data-id="' + e.id + '"' : ''}>
           <div><b>${esc(e.category)}</b><small>${e.no ? esc(e.no) + ' · ' : ''}${esc(e.date)} · ${esc((st().team.find((t) => t.id === e.by) || {}).name || e.by)}${e.note ? ' · ' + esc(e.note) : ''} · ${e.invoice ? 'invoice attached' : 'no invoice'}</small></div>
@@ -210,6 +211,7 @@
         <div class="card stat"><small>Waiting approval</small><b>${money(pending)}</b></div>
         <div class="card stat"><small>Entries</small><b>${list.length}</b></div>
       </div>
+      ${expenseButtons()}
       <div class="card"><h3>By category</h3>${bars(S.expenseBy('category'))}</div>
       ${S.can('approve_expenses') ? '<div class="card"><h3>By member</h3>' + bars(S.expenseBy('by')) + '</div>' : ''}
       <div class="card"><h3>Last 6 months</h3><div class="trend">${tr.map((m) => '<div class="col"><div class="stack"><i class="y" style="height:' + Math.round((m.expenses / max) * 100) + '%"></i></div><small>' + m.key.slice(5) + '</small></div>').join('')}</div></div>`;
@@ -237,13 +239,60 @@
     S.visible(kind).forEach((r) => rows.push([r.doc, S.contactName(r.contactId), r.date, r.due, r.total, S.paidOf(kind, r.id), S.pendingOf(kind, r), S.statusOf(kind, r)]));
     return rows;
   }
+
+  /* the expenses of this person (all of them for an admin) as table rows; the last row holds the total */
+  function expenseRows(withTotal) {
+    const rows = [['Expense no.', 'Date', 'Category', 'Amount', 'Status', 'Note', 'Receipt no.', 'Entered by', 'Invoice']];
+    const list = S.visibleExpenses().slice().sort((a, b) => a.date.localeCompare(b.date));
+    list.forEach((e) => rows.push([e.no || '', e.date, e.category, e.amount, e.status, e.note || '', e.ref || '', nameOf(e.by), e.invoice ? 'Yes' : 'No']));
+    if (withTotal) rows.push(['Total', '', '', S.round2(list.filter((e) => e.status !== 'rejected').reduce((a, e) => a + e.amount, 0)), '', '', '', '', '']);
+    return rows;
+  }
+  function expenseButtons() {
+    if (!S.can('export')) return '';
+    return '<div class="btnrow"><button class="btn ghost" data-act="exp-xlsx">Excel (.xlsx)</button><button class="btn ghost" data-act="exp-pdf">PDF</button><button class="btn ghost" data-act="att-zip">All invoices (ZIP)</button></div>';
+  }
+  async function expensePdf() {
+    const rows = expenseRows(true).map((r, i) => (i === 0 ? r.map((c) => I18n.t(c)) : r.map((c, j) => (typeof c === 'number' ? S.moneyText(c).replace(/^\S+\s/, '') : I18n.t(String(c))))));
+    const head = rows.shift();
+    return Attach.tablePdf(head, rows, { title: I18n.t('Expenses') + ' · ' + st().settings.company, sub: S.today() + ' · ' + st().settings.currency, rtl: I18n.dir === 'rtl', num: [3], totalRow: true, footer: 'LedgerFlow' });
+  }
+
+  /* every attachment the signed-in person may see (invoices of expenses, files on receivables and payables, payment slips),
+     in one .zip with an index.xlsx that lists them: easy to hand to an accountant or to upload to another system */
+  async function attachmentsZip() {
+    if (!S.can('export')) throw new Error('You do not have permission to export data.');
+    const used = new Set(), items = [];
+    const clean = (t) => String(t == null ? '' : t).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const extOf = (name, mime) => { const m = /\.([A-Za-z0-9]{2,5})$/.exec(name || ''); if (m) return '.' + m[1].toLowerCase(); return ({ 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'text/plain': '.txt', 'text/csv': '.csv' })[mime] || ''; };
+    const add = (folder, parts, url, name, meta) => {
+      const b = dataUrlBlob(url); if (!b) return;
+      const ext = extOf(name, b.type); let base = parts.map(clean).filter(Boolean).join('_') || 'file', file = folder + '/' + base + ext, n = 2;
+      while (used.has(file.toLowerCase())) file = folder + '/' + base + '_' + n++ + ext;
+      used.add(file.toLowerCase()); items.push({ file, blob: b, meta });
+    };
+    S.visibleExpenses().forEach((e) => e.invoice && add('Expenses', [e.date, e.no, e.category, nameOf(e.by)], e.invoice, e.invoiceName, ['Expense', e.date, e.no || '', e.category, e.amount, e.status, nameOf(e.by)]));
+    ['receivables', 'payables'].forEach((kind) => S.visible(kind).forEach((r) => {
+      const who = S.contactName(r.contactId), lab = kind === 'receivables' ? 'Receivable' : 'Payable', dir = kind === 'receivables' ? 'Receivables' : 'Payables';
+      if (r.attachment) add(dir, [r.date, r.doc, who], r.attachment, r.attachmentName, [lab, r.date, r.doc, who, r.total, S.statusOf(kind, r), r.by ? nameOf(r.by) : '']);
+      if (r.invoice) add(dir, [r.date, r.doc, who, 'invoice'], r.invoice, r.invoiceName, [lab, r.date, r.doc, who, r.total, S.statusOf(kind, r), r.by ? nameOf(r.by) : '']);
+    }));
+    const vis = { receivables: new Set(S.visible('receivables').map((r) => r.id)), payables: new Set(S.visible('payables').map((r) => r.id)) };
+    st().payments.filter((p) => p.slip && vis[p.kind] && vis[p.kind].has(p.recordId)).forEach((p) => {
+      add('Payment slips', [p.date, p.no, S.contactName(p.contactId)], p.slip, p.slipName, ['Payment slip', p.date, p.no, S.contactName(p.contactId), p.amount, p.kind === 'receivables' ? 'Received' : 'Paid', nameOf(p.by)]);
+    });
+    if (!items.length) throw new Error('No attachments to download yet.');
+    const index = [['File', 'Type', 'Date', 'Number', 'Contact / category', 'Amount', 'Status', 'Entered by']].concat(items.map((x) => [x.file].concat(x.meta)));
+    const files = [{ name: 'index.xlsx', data: new Uint8Array(await xlsxIn([{ name: 'Files', rows: index }]).arrayBuffer()) }];
+    for (const x of items) files.push({ name: x.file, data: new Uint8Array(await x.blob.arrayBuffer()) });
+    return { blob: Xlsx.zipFiles(files), count: items.length };
+  }
   function excelAll() {
     if (!S.can('export')) throw new Error('You do not have permission to export data.');
     const ids = { receivables: new Set(S.visible('receivables').map((r) => r.id)), payables: new Set(S.visible('payables').map((r) => r.id)) };
     const pays = [['Receipt no.', 'Date', 'Type', 'Contact', 'Amount', 'Method', 'Bank reference', 'Note', 'Entered by']];
     st().payments.filter((p) => ids[p.kind] && ids[p.kind].has(p.recordId)).sort((a, b) => a.date.localeCompare(b.date)).forEach((p) => pays.push([p.no, p.date, p.kind === 'receivables' ? 'Received' : 'Paid', S.contactName(p.contactId), p.amount, p.method, p.ref || '', p.note || '', nameOf(p.by)]));
-    const exps = [['Expense no.', 'Date', 'Category', 'Amount', 'Status', 'Note', 'Receipt no.', 'Entered by']];
-    S.visibleExpenses().forEach((e) => exps.push([e.no || '', e.date, e.category, e.amount, e.status, e.note || '', e.ref || '', nameOf(e.by)]));
+    const exps = expenseRows();
     const cons = [['Name', 'Type', 'Phone', 'Email']];
     st().contacts.forEach((c) => cons.push([c.name, c.type || '', c.phone || c.mobile || '', c.email || '']));
     return xlsxIn([{ name: 'Receivables', rows: sheetOf('receivables') }, { name: 'Payables', rows: sheetOf('payables') }, { name: 'Payments', rows: pays }, { name: 'Expenses', rows: exps }, { name: 'Contacts', rows: cons }]);
@@ -352,9 +401,9 @@
         <a class="btn" href="#assign">Assign existing records</a>
       </div>
       ${myAccountCard()}
-      ${S.isAccount() ? '<div class="card"><h3>Backup</h3><p class="muted">Your company records are kept on the server.</p><button class="btn" data-act="backup">Download a copy</button> <button class="btn ghost" data-act="excel-all">Download all data (Excel)</button></div>' : `<div class="card"><h3>Backup &amp; restore</h3>
+      ${S.isAccount() ? '<div class="card"><h3>Backup</h3><p class="muted">Your company records are kept on the server.</p><button class="btn" data-act="backup">Download a copy</button> <button class="btn ghost" data-act="excel-all">Download all data (Excel)</button> <button class="btn ghost" data-act="att-zip">All invoices (ZIP)</button></div>' : `<div class="card"><h3>Backup &amp; restore</h3>
         <p class="muted">All data lives on this device. Take a backup regularly.</p>
-        <div class="btnrow"><button class="btn" data-act="backup">Download backup</button><button class="btn ghost" data-act="excel-all">All data (Excel)</button><label class="btn ghost filebtn">Restore<input type="file" id="restore-file" accept=".json,application/json" hidden></label></div>
+        <div class="btnrow"><button class="btn" data-act="backup">Download backup</button><button class="btn ghost" data-act="excel-all">All data (Excel)</button><button class="btn ghost" data-act="att-zip">All invoices (ZIP)</button><label class="btn ghost filebtn">Restore<input type="file" id="restore-file" accept=".json,application/json" hidden></label></div>
       </div>
 `}
       <div class="card"><h3>Activity</h3>${st().activity.slice(0, 15).map((a) => `<div class="row"><small>${new Date(a.at).toLocaleString()} — ${esc(a.text)}</small></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
@@ -930,7 +979,8 @@
       const by = (st().team.find((t) => t.id === e.by) || {}).name || e.by;
       const isPdf = !e.invoice.startsWith('data:image/');
       modal('<h3>' + esc(e.category) + ' · ' + money(e.amount) + '</h3><p class="muted">' + esc(e.date) + ' · ' + esc(by) + (e.note ? ' · ' + esc(e.note) : '') + '</p><p>' + chip(e.status) + '</p>' +
-        (isPdf ? '<p><button class="btn" data-act="save-invoice" data-id="' + e.id + '">Download attachment</button></p>' : '<img class="slipimg" alt="Invoice" src="' + e.invoice + '">') +
+        (isPdf ? '<p class="muted">' + esc(e.invoiceName || 'invoice.pdf') + '</p>' : '<img class="slipimg" alt="Invoice" src="' + e.invoice + '">') +
+        '<div class="btnrow">' + (isPdf ? '<button class="btn" data-act="open-file" data-k="invoice" data-id="' + e.id + '">Open</button>' : '') + '<button class="btn' + (isPdf ? ' ghost' : '') + '" data-act="save-invoice" data-id="' + e.id + '">Download attachment</button></div>' +
         (S.can('approve_expenses') && e.status === 'pending' ? '<div class="btnrow"><button class="btn" data-act="exp-decide" data-id="' + e.id + '" data-s="approved">Approve</button><button class="btn ghost" data-act="exp-decide" data-id="' + e.id + '" data-s="rejected">Reject</button></div>' : '') +
         '<div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>');
     },
@@ -991,6 +1041,10 @@
     remind: (el) => { const r = st().receivables.find((x) => x.id === el.dataset.id); whatsapp(r.contactId, S.pendingOf('receivables', r), r.doc); },
     'remind-contact': (el) => whatsapp(el.dataset.id, contactBalance(el.dataset.id).rec),
 
+    'exp-xlsx': () => guard(() => download('ledgerflow-expenses-' + S.today() + '.xlsx', xlsxIn([{ name: 'Expenses', rows: expenseRows(true) }]))),
+    'exp-pdf': () => guard(async () => download('ledgerflow-expenses-' + S.today() + '.pdf', await expensePdf())),
+    'att-zip': () => guard(async () => { toast('Preparing the ZIP…'); const z = await attachmentsZip(); await saveFile('ledgerflow-invoices-' + S.today() + '.zip', z.blob); toast(z.count + ' files in the ZIP.'); }),
+    'open-file': (el) => { const src = el.dataset.k === 'invoice' ? (st().expenses.find((x) => x.id === el.dataset.id) || {}).invoice : el.dataset.k === 'att' ? (st()[el.dataset.kind].find((x) => x.id === el.dataset.id) || {}).attachment : (st().payments.find((x) => x.id === el.dataset.id) || {}).slip; const b = src && dataUrlBlob(src); if (!b) return; const u = URL.createObjectURL(b); const w = window.open(u, '_blank'); if (!w) location.href = u; setTimeout(() => URL.revokeObjectURL(u), 60000); },
     'excel-all': () => guard(() => download('ledgerflow-all-data-' + S.today() + '.xlsx', excelAll())),
     'rep-xlsx': (el) => guard(() => download('ledgerflow-' + el.dataset.kind + '-report-' + S.today() + '.xlsx', xlsxIn([{ name: el.dataset.kind === 'receivables' ? 'Receivables' : 'Payables', rows: sheetOf(el.dataset.kind) }]))),
     backup: () => download('ledgerflow-backup-' + S.today() + '.json', S.exportAll(), 'application/json'),
