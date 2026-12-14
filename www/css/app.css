@@ -160,3 +160,6 @@ body.rtl .stat.tap::after{right:auto;left:12px;transform:translateY(-50%) scaleX
 body.rtl .receipt table{text-align:right}
 body.rtl input[type=tel],body.rtl input[type=email],body.rtl input[type=number],body.rtl input[inputmode=numeric]{direction:ltr;text-align:right}
 body.rtl .pad,body.rtl .dots{direction:ltr}
+
+/* saved / waiting status under the title */
+.syncs{font-weight:600}.syncs.saved{color:#bbf7d0}.syncs.waiting,.syncs.syncing{color:#fde68a}.syncs.unsaved,.syncs.error{color:#fecaca}

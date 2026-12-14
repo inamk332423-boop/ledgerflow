@@ -93,7 +93,7 @@
       ${list.length ? expenseButtons() : ''}
       ${list.length ? list.map((e) => `
         <div class="card row${e.invoice ? ' tap' : ''}"${e.invoice ? ' data-act="view-invoice" data-id="' + e.id + '"' : ''}>
-          <div><b>${esc(e.category)}</b><small>${e.no ? esc(e.no) + ' · ' : ''}${esc(e.date)} · ${esc((st().team.find((t) => t.id === e.by) || {}).name || e.by)}${e.note ? ' · ' + esc(e.note) : ''} · ${e.invoice ? 'invoice attached' : 'no invoice'}</small></div>
+          <div><b>${esc(e.category)}</b><small>${e.no ? esc(e.no) + ' · ' : ''}${esc(e.date)} · ${esc(S.personName(e.by))}${e.note ? ' · ' + esc(e.note) : ''} · ${e.invoice ? 'invoice attached' : 'no invoice'}</small></div>
           <div class="right"><b>${money(e.amount)}</b>${chip(e.status)}
             ${S.can('approve_expenses') && e.status === 'pending' ? `<div class="mini"><button class="btn sm" data-act="exp-status" data-id="${e.id}" data-s="approved">Approve</button><button class="btn sm ghost" data-act="exp-status" data-id="${e.id}" data-s="rejected">Reject</button></div>` : ''}
           </div>
@@ -401,7 +401,7 @@
         <a class="btn" href="#assign">Assign existing records</a>
       </div>
       ${myAccountCard()}
-      ${S.isAccount() ? '<div class="card"><h3>Backup</h3><p class="muted">Your company records are kept on the server.</p><button class="btn" data-act="backup">Download a copy</button> <button class="btn ghost" data-act="excel-all">Download all data (Excel)</button> <button class="btn ghost" data-act="att-zip">All invoices (ZIP)</button></div>' : `<div class="card"><h3>Backup &amp; restore</h3>
+      ${S.isAccount() ? '<div class="card"><h3>Backup</h3><p class="muted">Your company records are kept on the server and copied automatically. Everything your team enters is there, also after a person is removed.</p><button class="btn" data-act="backup">Download a copy</button> <button class="btn ghost" data-act="server-copy">Full copy from the server</button> <button class="btn ghost" data-act="excel-all">Download all data (Excel)</button> <button class="btn ghost" data-act="att-zip">All invoices (ZIP)</button></div>' : `<div class="card"><h3>Backup &amp; restore</h3>
         <p class="muted">All data lives on this device. Take a backup regularly.</p>
         <div class="btnrow"><button class="btn" data-act="backup">Download backup</button><button class="btn ghost" data-act="excel-all">All data (Excel)</button><button class="btn ghost" data-act="att-zip">All invoices (ZIP)</button><label class="btn ghost filebtn">Restore<input type="file" id="restore-file" accept=".json,application/json" hidden></label></div>
       </div>
@@ -710,7 +710,7 @@
 
   /* ---------- follow-up jobs: the admin asks a team member to chase a client for payment ---------- */
   const WA_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></svg>';
-  const nameOf = (id) => (st().team.find((t) => t.id === id) || { name: '(removed)' }).name;
+  const nameOf = (id) => S.personName(id) || '(removed)';
   function addDays(n) { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
 
   function followBlock(r) {
@@ -976,7 +976,7 @@
     'fu-clear': (el) => { if (!confirm('Remove this follow-up?')) return; S.clearFollowUp(el.dataset.id); render(true); recordDetail('receivables', el.dataset.id); toast('Follow-up removed.'); },
     'view-invoice': (el) => {
       const e = st().expenses.find((x) => x.id === el.dataset.id); if (!e || !e.invoice) return;
-      const by = (st().team.find((t) => t.id === e.by) || {}).name || e.by;
+      const by = S.personName(e.by);
       const isPdf = !e.invoice.startsWith('data:image/');
       modal('<h3>' + esc(e.category) + ' · ' + money(e.amount) + '</h3><p class="muted">' + esc(e.date) + ' · ' + esc(by) + (e.note ? ' · ' + esc(e.note) : '') + '</p><p>' + chip(e.status) + '</p>' +
         (isPdf ? '<p class="muted">' + esc(e.invoiceName || 'invoice.pdf') + '</p>' : '<img class="slipimg" alt="Invoice" src="' + e.invoice + '">') +
@@ -1002,7 +1002,7 @@
     'team-pin': (el) => pinDialog(el.dataset.id),
     'team-remove': (el) => {
       const m = st().team.find((t) => t.id === el.dataset.id); if (!m) return;
-      if (!confirm('Remove ' + m.name + ' from your team? They can no longer sign in. Their old entries stay in your records.')) return;
+      if (!confirm('Remove ' + m.name + ' from your team? They can no longer sign in. Their old entries stay in your records, still under their name.')) return;
       S.removeMember(m.id); render(); toast(m.name + ' was removed.');
     },
     'team-block': (el) => {
@@ -1041,6 +1041,7 @@
     remind: (el) => { const r = st().receivables.find((x) => x.id === el.dataset.id); whatsapp(r.contactId, S.pendingOf('receivables', r), r.doc); },
     'remind-contact': (el) => whatsapp(el.dataset.id, contactBalance(el.dataset.id).rec),
 
+    'server-copy': () => guard(async () => { const j = await Live.serverCopy(); download('ledgerflow-company-copy-' + S.today() + '.json', JSON.stringify(j, null, 1), 'application/json'); toast('Saved.'); }),
     'exp-xlsx': () => guard(() => download('ledgerflow-expenses-' + S.today() + '.xlsx', xlsxIn([{ name: 'Expenses', rows: expenseRows(true) }]))),
     'exp-pdf': () => guard(async () => download('ledgerflow-expenses-' + S.today() + '.pdf', await expensePdf())),
     'att-zip': () => guard(async () => { toast('Preparing the ZIP…'); const z = await attachmentsZip(); await saveFile('ledgerflow-invoices-' + S.today() + '.zip', z.blob); toast(z.count + ' files in the ZIP.'); }),
@@ -1171,6 +1172,15 @@
   const TABS = ['home', 'receivables', 'payables', 'expenses', 'more'];
   const route = () => { const r = location.hash.replace('#', '') || 'home'; return views[r] ? r : 'home'; };
 
+  /* under the title: the company, and whether everything on this phone is safely on the server */
+  function paintStatus() {
+    const c = $('#company'); if (!c || !S.signedIn()) return;
+    c.textContent = st().settings.company;
+    const t = Live.status(); if (t.state === 'local') return;
+    const sp = document.createElement('span'); sp.className = 'syncs ' + t.state;
+    sp.textContent = t.state === 'saved' ? '✓ Saved on the server' : t.state === 'waiting' || t.state === 'syncing' ? '⏳ Saving… ' + t.n + ' waiting' : t.n ? '⚠ ' + t.n + ' not sent yet' : '⚠ Not connected';
+    c.append(' · ', sp);
+  }
   function render(keepQuery) {
     if (!S.signedIn()) return;
     const r = route();
@@ -1179,7 +1189,7 @@
     render._last = r;
     $('#title').textContent = TITLES[r];
     $('#who').textContent = S.user().name;
-    $('#company').textContent = st().settings.company;
+    paintStatus();
     document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === r || (a.dataset.tab === 'more' && !TABS.includes(r))));
     document.querySelectorAll('.tabs a').forEach((a) => { const t = a.dataset.tab; a.style.display = (t === 'home' || t === 'more' || allowed(t)) ? '' : 'none'; });
     $('#back').style.visibility = r === 'home' ? 'hidden' : 'visible';
@@ -1206,7 +1216,8 @@
     });
   }
   Live.onChange((info) => {
-    if (info.syncing) return;
+    paintStatus();
+    if (info.syncing || info.queued) return;
     if (info.expired) return account.expired();
     if (!S.signedIn()) { if (lockOpen()) { if (info.pulled) drawLock(); } else showLock(); return; }
     if (!(info.pulled || info.pushed || info.error || info.disconnected)) return;
@@ -1246,6 +1257,9 @@
   };
   account.install(actions, submits);
   if (S.signedIn()) render(); else showLock();
+  /* a file with everything on this phone, saved before the phone's records are replaced or lost */
+  Live.onSafety((json, why) => saveFile('ledgerflow-phone-backup-' + S.today() + '-' + why + '.json', new Blob([json], { type: 'application/json' })));
+  window.addEventListener('beforeunload', (e) => { if (Live.status().n) { e.preventDefault(); e.returnValue = ''; } });
   Live.start();
   if (/[?&]shared=/.test(location.search)) { const t = setInterval(() => { if (S.signedIn() && !lockOpen()) { clearInterval(t); takeShared(); } }, 400); setTimeout(() => clearInterval(t), 120000); }
 

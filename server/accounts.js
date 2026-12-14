@@ -211,9 +211,25 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid, s
       await tx.revokeUserDevices(id, '');
       await tx.deleteUser(id);
       await co.putDoc('team', id, teamDoc(u), dev.id, true);
+      /* the person goes, their entries stay: remember the name so those entries still say who made them */
+      const sd = await co.getDoc('settings', 'main'), settings = Object.assign({}, sd && sd.data, { id: 'main' });
+      settings.former = Object.assign({}, settings.former, { [id]: u.name });
+      await co.putDoc('settings', 'main', settings, dev.id, false);
       await co.logEvent(dev.id, 'Removed ' + u.name);
     });
     return send(res, 200, { ok: true });
+  }
+
+  /* everything this company has, as one JSON file: every record (also of removed people), the people and the activity log */
+  async function exportAll(res, dev) {
+    const co = store.org(dev.org), docs = [];
+    for (let since = 0; ;) {
+      const page = await co.docsSince(since, 500); if (!page.length) break;
+      page.forEach((d) => docs.push({ coll: d.coll, id: d.id, rev: d.rev, deleted: !!d.deleted, data: d.data }));
+      since = page[page.length - 1].seq; if (page.length < 500) break;
+    }
+    const o = await store.getOrg(dev.org);
+    send(res, 200, { app: 'ledgerflow-export', company: o ? o.name : '', exportedAt: new Date().toISOString(), docs, users: (await co.listUsers()).map(publicUser), events: await co.listEvents() });
   }
 
   async function changeOwnPin(req, res, dev) {
@@ -245,11 +261,12 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid, s
     async signedIn(route, req, res, url, dev) {
       const m = url.pathname.match(/^\/api\/users\/([\w-]+)$/);
       if (route === 'POST /api/logout') { await store.org(dev.org).revokeDevice(dev.id); send(res, 200, { ok: true }); return true; }
-      if (url.pathname !== '/api/users' && !m && route !== 'POST /api/me/pin') return false;
+      if (url.pathname !== '/api/users' && url.pathname !== '/api/export' && !m && route !== 'POST /api/me/pin') return false;
       if (!dev.org) { send(res, 403, { error: 'Log in with a company account to do that.' }); return true; }
       if (route === 'POST /api/me/pin' && dev.userId) { await changeOwnPin(req, res, dev); return true; }
       if (dev.role !== 'admin') { send(res, 403, { error: 'Only your admin can do that.' }); return true; }
-      if (route === 'GET /api/users') send(res, 200, { users: (await store.org(dev.org).listUsers()).map(publicUser) });
+      if (route === 'GET /api/export') await exportAll(res, dev);
+      else if (route === 'GET /api/users') send(res, 200, { users: (await store.org(dev.org).listUsers()).map(publicUser) });
       else if (route === 'POST /api/users') await addUser(req, res, dev);
       else if (req.method === 'POST' && m) await changeUser(req, res, dev, m[1]);
       else if (req.method === 'DELETE' && m) await removeUser(req, res, dev, m[1]);

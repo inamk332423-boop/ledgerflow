@@ -70,6 +70,8 @@ module.exports = function sqliteStore({ dataDir }) {
     org: scope,
     where: path.join(dataDir, 'ledgerflow.db'),
     async init() {},
+    /* a consistent copy of the whole database, made while the server keeps running */
+    async backup(dest) { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.rmSync(dest, { force: true }); db.exec("VACUUM INTO '" + dest.replace(/'/g, "''") + "'"); },
     async close() { db.close(); },
 
     async metaGet(k) { const r = q('SELECT v FROM meta WHERE k=?').get(k); return r ? r.v : null; },

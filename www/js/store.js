@@ -104,6 +104,8 @@
     uid, today, round2, save, saveQuiet,
     isAdmin: () => { const u = S.user(); return !!u && !u.blocked && u.role === 'admin'; },
     user: () => state.team.find((t) => t.id === state.me) || state.team[0],
+    /* who made an entry: someone still in the team, or a person who was removed (their name is kept so old entries still say who they were) */
+    personName: (id) => { const m = state.team.find((t) => t.id === id); if (m) return m.name; const f = (state.settings.former || {})[id]; return f ? f + ' (removed)' : (id ? '(removed)' : ''); },
     can(p) { const u = S.user(); return !!u && !u.blocked && (u.role === 'admin' || !!(u.perm && u.perm[p])); },
     PERMS, PRESETS,
 
@@ -301,7 +303,7 @@
     expenseBy(field) {
       const out = {};
       S.visibleExpenses().filter((e) => e.status !== 'rejected').forEach((e) => {
-        const k = field === 'by' ? (state.team.find((t) => t.id === e.by) || { name: e.by }).name : e.category;
+        const k = field === 'by' ? S.personName(e.by) : e.category;
         out[k] = round2((out[k] || 0) + e.amount);
       });
       return out;
@@ -359,6 +361,7 @@
       if (id === state.me) throw new Error('You cannot remove yourself.');
       if (m.role === 'admin' && !m.blocked && activeAdmins().filter((a) => a.id !== id).length === 0) throw new Error('There must be at least one active admin.');
       S.reassignFrom(id);
+      state.settings.former = Object.assign({}, state.settings.former, { [id]: m.name });
       state.team = state.team.filter((t) => t.id !== id); log('Removed ' + m.name); save();
     },
     reassignFrom(id) {

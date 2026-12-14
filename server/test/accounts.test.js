@@ -111,7 +111,15 @@ const change = (coll, data, extra) => Object.assign({ coll, id: data.id, baseRev
     r = await call('DELETE', '/api/users/' + aId, a); ok(r.status === 400, 'the admin cannot remove themself', r);
     r = await call('DELETE', '/api/users/' + bId, a); ok(r.status === 404, 'an admin cannot remove people of another company', r);
     r = await call('DELETE', '/api/users/' + samiId, s3); ok(r.status === 403, 'staff cannot remove anyone', r);
+    const exp = { id: 'exp-sami-1', amount: 75, category: 'Fuel', date: '2026-12-01', note: 'van', by: samiId, status: 'approved' };
+    r = await push(s3, [change('expenses', exp)]); ok(r && r[0].status === 'ok', 'staff save an expense on the server', r);
+    r = await call('GET', '/api/export', s3); ok(r.status === 403, 'staff cannot download the company export', r);
     r = await call('DELETE', '/api/users/' + samiId, a); ok(r.status === 200, 'the admin removes a person', r);
+    r = await state(a); ok(r.some((c) => c.coll === 'expenses' && c.id === 'exp-sami-1' && !c.deleted), 'their expense stays in the admin\'s records', r.length);
+    ok(r.some((c) => c.coll === 'settings' && c.data && c.data.former && c.data.former[samiId]), 'their name is remembered for those entries', r.filter((c) => c.coll === 'settings'));
+    r = await call('GET', '/api/export', a); ok(r.status === 200 && r.body.docs.some((d) => d.coll === 'expenses' && d.id === 'exp-sami-1') && r.body.docs.some((d) => d.coll === 'team' && d.id === samiId && d.deleted), 'the admin export holds every record, also of the removed person', r.body.docs && r.body.docs.length);
+    ok(!JSON.stringify(r.body).includes('pinKey'), 'the export holds no PIN data');
+    r = await call('GET', '/api/export', b); ok(r.status === 200 && !r.body.docs.some((d) => d.id === 'exp-sami-1'), 'another company\'s export never holds these records', r.status);
     r = await call('GET', '/api/state', s3); ok(r.status === 401, 'a removed person\'s phone is shut out', r);
     r = await call('POST', '/api/login', null, { mobile: '0503333333', pin: '590817' }); ok(r.status === 401, 'and cannot log in again', r);
     r = await call('GET', '/api/users', a); ok(!r.body.users.some((u) => u.id === samiId), 'they are gone from the team list', r);

@@ -136,7 +136,7 @@ async function api(req, res, url) {
   const route = req.method + ' ' + url.pathname;
   const ip = req.socket.remoteAddress || '';
 
-  if (route === 'GET /api/health') return send(res, 200, { ok: true, app: 'ledgerflow-sync', seq: await store.seqNow(), needsSetup: !(await store.adminExists()), accounts: true, otp: sms.enabled, serverId: await store.metaGet('server_id'), time: now() });
+  if (route === 'GET /api/health') return send(res, 200, { ok: true, app: 'ledgerflow-sync', seq: await store.seqNow(), needsSetup: !(await store.adminExists()), accounts: true, otp: sms.enabled, serverId: await store.metaGet('server_id'), backedUp: (await store.metaGet('last_backup')) || null, time: now() });
 
   if (route === 'POST /api/setup') {
     if (limited(ip)) return send(res, 429, { error: 'Too many tries. Wait a minute.' });
@@ -260,6 +260,22 @@ const server = http.createServer(async (req, res) => {
   await store.init();
   if (!(await store.metaGet('server_id'))) await store.metaSet('server_id', rid(6));
   if (!(await store.metaGet('setup_code'))) await store.metaSet('setup_code', process.env.SETUP_CODE || rid(4).toUpperCase().replace(/(.{4})(.{4})/, '$1-$2'));
+  /* automatic copies of the database (SQLite): at start and every few hours, the newest ones are kept. MongoDB keeps its own backups (Atlas). */
+  const BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, 'backups'), BACKUP_EVERY = (Number(process.env.BACKUP_EVERY_HOURS) || 6) * 3600e3, BACKUP_KEEP = Number(process.env.BACKUP_KEEP) || 60;
+  async function backupNow() {
+    if (!store.backup) return;
+    try {
+      const d = new Date(), pad = (n) => String(n).padStart(2, '0'), name = 'ledgerflow-' + d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) + '-' + pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + '.db';
+      await store.backup(path.join(BACKUP_DIR, name)); await store.metaSet('last_backup', d.toISOString());
+      const old = fs.readdirSync(BACKUP_DIR).filter((f) => /^ledgerflow-\d{8}-\d{4}\.db$/.test(f)).sort().slice(0, -BACKUP_KEEP);
+      old.forEach((f) => fs.rmSync(path.join(BACKUP_DIR, f), { force: true }));
+    } catch (e) { console.error('Backup failed: ' + (e && e.message || e)); }
+  }
+  if (store.backup && process.env.BACKUPS !== 'off') {
+    const last = Date.parse((await store.metaGet('last_backup')) || '') || 0;
+    if (Date.now() - last > BACKUP_EVERY / 2) backupNow();
+    setInterval(backupNow, BACKUP_EVERY).unref();
+  }
   server.listen(PORT, async () => {
     console.log('LedgerFlow sync server listening on port ' + PORT + (SERVE_APP ? ' (web app served too)' : ''));
     console.log('Data: ' + store.where);
