@@ -159,7 +159,8 @@
 
   function open(file) {
     return new Promise(async (done) => {
-      if (!root.document || !/^image\//.test(file.type || '') || /hei[cf]$/i.test(file.type || '')) return done(file);
+      const isImg = /^image\//.test(file.type || '') || (!file.type && /\.(jpe?g|png|webp|bmp|gif)$/i.test(file.name || '')); /* some phones give a camera photo no type */
+      if (!root.document || !isImg || /hei[cf]$/i.test(file.type || '') || /\.hei[cf]$/i.test(file.name || '')) return done(file);
       let src; try { src = await loadSource(file, 2000); } catch (e) { return done(file); }
       if (!document.getElementById('crop-style')) { const s = el('style', { id: 'crop-style' }, STYLE); document.head.appendChild(s); }
       const ov = el('div', { id: 'crop', role: 'dialog', 'aria-label': 'Crop the photo' });

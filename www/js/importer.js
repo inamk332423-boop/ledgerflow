@@ -44,7 +44,7 @@
   const serialToIso = (n) => { const t = new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86400000); return t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0') + '-' + String(t.getUTCDate()).padStart(2, '0'); };
   /* many ways of writing a date; day first when it is not clear (the usual order in the Gulf and South Asia) */
   let ORDER = 'dmy'; /* day or month first; worked out for each sheet from its own dates */
-  function parseDate(v) {
+  function parseDate(v, serial) {
     if (v == null) return null;
     let s = latinDigits(String(v)).trim(); if (!s) return null;
     s = s.replace(/[T\s]+\d{1,2}:\d{2}(:\d{2})?(\.\d+)?\s*(am|pm|z)?$/i, '').trim();
@@ -53,7 +53,7 @@
     if ((m = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/.exec(s))) { let a = +m[1], b = +m[2]; if ((b > 12 && a <= 12) || (ORDER === 'mdy' && a <= 12 && b <= 12)) { const t = a; a = b; b = t; } return iso(+m[3], b, a); }
     if ((m = /^(\d{1,2})[\s\-\/.]+([a-z]{3,9})[\s\-\/.,]+(\d{2,4})$/i.exec(s)) && MONTHS[m[2].slice(0, 3).toLowerCase()]) return iso(+m[3], MONTHS[m[2].slice(0, 3).toLowerCase()], +m[1]);
     if ((m = /^([a-z]{3,9})[\s\-\/.]+(\d{1,2})[\s,\-\/.]+(\d{2,4})$/i.exec(s)) && MONTHS[m[1].slice(0, 3).toLowerCase()]) return iso(+m[3], MONTHS[m[1].slice(0, 3).toLowerCase()], +m[2]);
-    if (/^\d{5}(\.\d+)?$/.test(s) && +s > 32000 && +s < 62000) return serialToIso(+s); /* a date that came through as an Excel number */
+    if (serial !== false && /^\d{5}(\.\d+)?$/.test(s) && +s > 32000 && +s < 62000) return serialToIso(+s); /* a date that came through as an Excel number */
     return null;
   }
   I.parseDate = parseDate;
@@ -225,7 +225,8 @@
 
   /* ---------------------------------------------------------------- understanding a sheet */
   const looksNumber = (v) => { const n = parseNumber(v); return n !== null && /^[\s\d.,٫٬،\-+()٠-٩۰-۹a-z$€£﷼]*$/i.test(String(v)) && /\d/.test(latinDigits(String(v))); };
-  const looksDate = (v) => parseDate(v) !== null;
+  /* content guessing never takes a plain 5-digit number for a date (amounts like 45000); a column the header calls a date may hold Excel day numbers */
+  const looksDate = (v) => parseDate(v, false) !== null, looksDateLoose = (v) => parseDate(v) !== null;
   const looksEmail = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v).trim());
   const looksPhone = (v) => { const d = latinDigits(String(v)).replace(/[\s\-().+]/g, ''); return /^\d{7,15}$/.test(d) && !/[.,]/.test(String(v)) && !looksDate(v); };
   const share = (vals, fn) => (vals.length ? vals.filter(fn).length / vals.length : 0);
@@ -257,7 +258,7 @@
     cols.forEach((c) => {
       if (!c.field) return; const v = colVals(c); if (!v.length) return;
       if (['total', 'paid', 'balance'].includes(c.field) && share(v, looksNumber) < 0.5) { usedF.delete(c.field); c.field = null; }
-      else if (['date', 'due'].includes(c.field) && share(v, looksDate) < 0.5) { usedF.delete(c.field); c.field = null; }
+      else if (['date', 'due'].includes(c.field) && share(v, looksDateLoose) < 0.5) { usedF.delete(c.field); c.field = null; }
     });
     /* columns whose header was not understood: look at what is in them */
     const free = cols.filter((c) => !c.field && colVals(c).length >= Math.max(1, Math.min(3, data.length * 0.3)));
@@ -314,8 +315,14 @@
     if (!entity) { out.problem = 'I could not tell what this sheet holds. It needs at least a name or number column and an amount.'; return out; }
     const f = {}; cols.forEach((c) => { if (c.field) f[c.field] = c.index; });
     const get = (r, k) => (f[k] === undefined ? '' : String(r[f[k]] == null ? '' : r[f[k]]).trim());
-    const data = rows.slice(hr + 1), st = S.state, seenKeys = new Set(), newContacts = new Map();
-    const findContact = (name, phone) => { const n = norm(name); return st.contacts.find((c) => norm(c.name) === n) || (phone ? st.contacts.find((c) => c.phone && latinDigits(c.phone).replace(/\D/g, '').slice(-9) === latinDigits(phone).replace(/\D/g, '').slice(-9) && latinDigits(phone).replace(/\D/g, '').length >= 7) : null); };
+    const data = rows.slice(hr + 1), st = S.state, seenKeys = new Set(), newContacts = new Map(), occ = new Map();
+    /* lookups made once, so that a file of thousands of rows is checked in a moment */
+    const idxCache = {}, indexOf = (kind) => idxCache[kind] || (idxCache[kind] = (() => { const ext = new Map(), doc = new Map(); st[kind].forEach((x) => { if (x.extId) ext.set(x.extId, x); const d = norm(x.doc); if (d) { if (!doc.has(d)) doc.set(d, []); doc.get(d).push(x); } }); return { ext, doc }; })());
+    const payExt = new Set(st.payments.map((p) => p.extId).filter(Boolean)), byName = new Map(), byPhone = new Map();
+    st.contacts.forEach((c) => { const n = norm(c.name); if (!byName.has(n)) byName.set(n, c); const ph = c.phone ? latinDigits(c.phone).replace(/\D/g, '') : ''; if (ph.length >= 7 && !byPhone.has(ph.slice(-9))) byPhone.set(ph.slice(-9), c); });
+    const expExt = new Map(), expRef = new Map(), expNo = new Map();
+    st.expenses.forEach((e) => { if (e.extId) expExt.set(e.extId, e); if (e.ref) expRef.set(e.ref + '|' + e.amount + '|' + e.date, e); if (e.no) expNo.set(e.no, e); });
+    const findContact = (name, phone) => byName.get(norm(name)) || (phone ? (() => { const d = latinDigits(phone).replace(/\D/g, ''); return d.length >= 7 ? byPhone.get(d.slice(-9)) || null : null; })() : null);
     data.forEach((r, n) => {
       if (!r.some((c) => c !== '') || isTotalRow(r)) return;
       if (hr >= 0 && r.every((c, i) => !c || norm(c) === norm(rows[hr][i]))) return; /* a repeated header line */
@@ -334,21 +341,23 @@
         let amt = parseNumber(v.total !== '' ? v.total : v.balance !== '' ? v.balance : v.paid); if (amt !== null && amt < 0) amt = -amt;
         if (!(amt > 0)) return err('No amount.');
         v.amount = Math.round(amt * 100) / 100; v.date = (v.date && parseDate(v.date)) || S.today(); v.category = v.category || 'Other'; v.ref = v.receiptNo || v.doc || '';
-        v.extId = v.extId || 'x-' + hash([v.date, v.amount, norm(v.category), norm(v.note), norm(v.ref)].join('|'));
-        const ex = st.expenses.find((e) => e.extId === v.extId || (v.ref && e.ref === v.ref && e.amount === v.amount && e.date === v.date) || (v.doc && e.no === v.doc));
-        row.existing = ex || null; if (ex) row.action = 'SKIP'; else if (seenKeys.has(v.extId)) { row.action = 'SKIP'; row.error = 'Same line twice in the file.'; } seenKeys.add(v.extId);
+        { /* two identical lines (two taxi rides, same day, same price) are two expenses: the 2nd, 3rd... get their own stable key */
+          const base = [v.date, v.amount, norm(v.category), norm(v.note), norm(v.ref)].join('|'), nth = occ.get(base) || 0; occ.set(base, nth + 1);
+          v.extId = v.extId || 'x-' + hash(nth ? base + '|#' + nth : base); }
+        const ex = expExt.get(v.extId) || (v.ref && expRef.get(v.ref + '|' + v.amount + '|' + v.date)) || (v.doc && expNo.get(v.doc)) || undefined;
+        row.existing = ex || null; if (ex) row.action = 'SKIP'; seenKeys.add(v.extId);
       } else if (entity === 'payments') {
         const amt = parseNumber(v.total !== '' ? v.total : v.paid); if (!(amt > 0)) return err('No amount.');
         const doc = v.doc || v.receiptNo; if (!doc) return err('No invoice or bill number to attach this payment to.');
-        let rec = findRecord(st, doc, v.contactName, kind), pend = rec ? S.pendingOf(rec.kind, rec.rec) : 0;
+        let rec = findRecord(st, doc, v.contactName, kind, indexOf), pend = rec ? S.pendingOf(rec.kind, rec.rec) : 0;
         if (!rec && staged) { /* the invoice is in another sheet of this same import */
           const sr = staged.find((x) => x.action === 'NEW' && x.values.doc && norm(x.values.doc) === norm(doc));
           if (sr) { row.targetRow = sr; rec = { kind: sr.entity, rec: { doc: sr.values.doc } }; pend = sr.values.total - (sr.paidBefore || 0); }
         }
         if (!rec) return err('No receivable or payable "' + doc + '" found. Import the invoices first (or together, in one go).');
         v.amount = Math.round(amt * 100) / 100; v.date = (v.date && parseDate(v.date)) || S.today(); v.method = /bank|transfer|wire|cheque|check|بنك|تحويل|شيك|بینک/i.test(v.method || '') ? 'Bank' : /wallet|stc|apple|mada|محفظ|والٹ/i.test(v.method || '') ? 'Mobile wallet' : 'Cash';
-        v.extId = v.extId || 'p-' + hash([rec.kind, rec.rec.doc, v.date, v.amount, v.method, norm(v.bankRef)].join('|'));
-        row.target = rec; if (st.payments.some((p) => p.extId === v.extId)) row.action = 'SKIP'; else if (v.amount > pend + 0.005) return err('The amount is more than the pending balance of ' + rec.rec.doc + '.'); else if (seenKeys.has(v.extId)) row.action = 'SKIP'; seenKeys.add(v.extId);
+        { const base = [rec.kind, rec.rec.doc, v.date, v.amount, v.method, norm(v.bankRef)].join('|'), nth = occ.get(base) || 0; occ.set(base, nth + 1); v.extId = v.extId || 'p-' + hash(nth ? base + '|#' + nth : base); }
+        row.target = rec; if (payExt.has(v.extId)) row.action = 'SKIP'; else if (v.amount > pend + 0.005) return err('The amount is more than the pending balance of ' + rec.rec.doc + '.'); seenKeys.add(v.extId);
       } else { /* receivables, payables */
         const total = parseNumber(v.total), bal = parseNumber(v.balance), paid = parseNumber(v.paid);
         let tot = total !== null ? total : (bal !== null && paid !== null ? bal + paid : bal);
@@ -361,7 +370,7 @@
         v.extId = v.extId || 'i-' + hash([kind, norm(v.doc), norm(v.contactName), v.date, v.total].join('|'));
         const c = findContact(v.contactName, v.phone); row.contact = c || null;
         if (!c && !newContacts.has(norm(v.contactName))) newContacts.set(norm(v.contactName), 1);
-        const ex = st[kind].find((x) => (x.extId && x.extId === v.extId) || (v.doc && norm(x.doc) === norm(v.doc) && (!c || x.contactId === c.id)));
+        const ix = indexOf(kind), ex = ix.ext.get(v.extId) || (v.doc ? (ix.doc.get(norm(v.doc)) || []).find((x) => !c || x.contactId === c.id) : undefined);
         row.existing = ex || null;
         if (ex) { const same = Math.abs(ex.total - v.total) < 0.005 && (!v.date || ex.date === v.date) && (!v.due || ex.due === v.due); row.action = same ? 'SKIP' : 'UPDATE'; }
         const k = kind + ':' + norm(v.doc || v.extId) + ':' + norm(v.contactName); if (seenKeys.has(k)) return err('The same document number is in the file twice.'); seenKeys.add(k);
@@ -372,10 +381,11 @@
     out.contactsNew = newContacts.size;
     return out;
   }
-  function findRecord(st, doc, contact, prefer) {
+  function findRecord(st, doc, contact, prefer, indexOf) {
     const d = norm(doc), n = norm(contact || '');
     for (const kind of prefer === 'payables' ? ['payables', 'receivables'] : ['receivables', 'payables']) {
-      const r = st[kind].find((x) => norm(x.doc) === d && (!n || norm(st.contacts.find((c) => c.id === x.contactId) ? st.contacts.find((c) => c.id === x.contactId).name : '') === n)) || st[kind].find((x) => norm(x.doc) === d);
+      const list = indexOf ? (indexOf(kind).doc.get(d) || []) : st[kind].filter((x) => norm(x.doc) === d);
+      const r = list.find((x) => !n || norm((st.contacts.find((c) => c.id === x.contactId) || {}).name || '') === n) || list[0];
       if (r) return { kind, rec: r };
     }
     return null;
