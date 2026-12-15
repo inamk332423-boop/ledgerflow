@@ -177,35 +177,49 @@
         view.width = w; view.height = h; view.style.left = rect.x + 'px'; view.style.top = rect.y + 'px'; view.getContext('2d').drawImage(img, 0, 0, w, h);
         drawHandles();
       }
+      /* the corners are drawn once and only moved afterwards: rebuilding them on every move cut the finger's grip, so the drag stopped */
+      const NS = 'http://www.w3.org/2000/svg'; let poly = null, dots = [];
+      const mk = (tag, at) => { const e = document.createElementNS(NS, tag); Object.keys(at).forEach((k) => e.setAttribute(k, at[k])); return e; };
       function drawHandles() {
-        svg.innerHTML = ''; if (step !== 1) return;
-        const P = quad.map((p) => [rect.x + p[0] * rect.w, rect.y + p[1] * rect.h]), ns = 'http://www.w3.org/2000/svg';
-        const poly = document.createElementNS(ns, 'polygon'); poly.setAttribute('points', P.map((p) => p.join(',')).join(' ')); poly.setAttribute('fill', 'rgba(14,165,233,.18)'); poly.setAttribute('stroke', '#38bdf8'); poly.setAttribute('stroke-width', '2'); svg.appendChild(poly);
-        P.forEach((p, i) => {
-          const g = document.createElementNS(ns, 'g'); g.style.cursor = 'grab'; g.style.touchAction = 'none';
-          const hit = document.createElementNS(ns, 'circle'); hit.setAttribute('cx', p[0]); hit.setAttribute('cy', p[1]); hit.setAttribute('r', 28); hit.setAttribute('fill', 'transparent');
-          const dot = document.createElementNS(ns, 'circle'); dot.setAttribute('cx', p[0]); dot.setAttribute('cy', p[1]); dot.setAttribute('r', 11); dot.setAttribute('fill', '#fff'); dot.setAttribute('stroke', '#0ea5e9'); dot.setAttribute('stroke-width', '4');
-          g.appendChild(hit); g.appendChild(dot); svg.appendChild(g);
-          g.addEventListener('pointerdown', (ev) => {
-            ev.preventDefault(); g.setPointerCapture(ev.pointerId);
-            const move = (e2) => { const r = svg.getBoundingClientRect(); quad[i] = [clamp((e2.clientX - r.left - rect.x) / rect.w, 0, 1), clamp((e2.clientY - r.top - rect.y) / rect.h, 0, 1)]; drawHandles(); };
-            const up = () => { g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); };
-            g.addEventListener('pointermove', move); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
-          });
-        });
+        svg.innerHTML = ''; poly = null; dots = []; if (step !== 1) return;
+        poly = mk('polygon', { fill: 'rgba(14,165,233,.18)', stroke: '#38bdf8', 'stroke-width': 2 }); svg.appendChild(poly);
+        for (let i = 0; i < 4; i++) { const d = mk('circle', { r: 12, fill: '#fff', stroke: '#0ea5e9', 'stroke-width': 4 }); svg.appendChild(d); dots.push(d); }
+        moveHandles();
       }
+      function moveHandles() {
+        if (!poly) return; const P = quad.map((p) => [rect.x + p[0] * rect.w, rect.y + p[1] * rect.h]);
+        poly.setAttribute('points', P.map((p) => p.join(',')).join(' ')); P.forEach((p, i) => { dots[i].setAttribute('cx', p[0]); dots[i].setAttribute('cy', p[1]); });
+      }
+      /* touch anywhere near a corner and drag: the nearest corner follows the finger, in one go */
+      let grab = -1;
+      const pt = (e) => { const r = svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+      svg.addEventListener('pointerdown', (e) => {
+        if (step !== 1) return; const [x, y] = pt(e); let best = -1, bd = 1e9;
+        quad.forEach((q, i) => { const d = Math.hypot(rect.x + q[0] * rect.w - x, rect.y + q[1] * rect.h - y); if (d < bd) { bd = d; best = i; } });
+        if (bd > 70) return; grab = best; e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch (er) { /* fine */ }
+        dots[grab].setAttribute('r', 16); onMove(e);
+      });
+      function onMove(e) { if (grab < 0) return; const [x, y] = pt(e); quad[grab] = [clamp((x - rect.x) / rect.w, 0, 1), clamp((y - rect.y) / rect.h, 0, 1)]; moveHandles(); }
+      svg.addEventListener('pointermove', (e) => { if (grab >= 0) { e.preventDefault(); onMove(e); } });
+      const drop = () => { if (grab >= 0 && dots[grab]) dots[grab].setAttribute('r', 12); grab = -1; };
+      svg.addEventListener('pointerup', drop); svg.addEventListener('pointercancel', drop);
       function auto() { const r = autoQuad(src); if (r) { quad = r.quad; msg = 'Found the edges. Move the corners if needed.'; } else { quad = FULL(); msg = 'Could not find the edges by itself. Drag the four corners onto the slip.'; } }
       function bar1() {
         title.textContent = 'Crop the photo';
         bar.innerHTML = '<div class="cm">' + msg + '</div><button data-c="auto" type="button">Find edges</button><button data-c="full" type="button">Whole photo</button><button data-c="rot" type="button">Rotate ⟳</button><button data-c="orig" type="button">Keep original</button><button data-c="crop" class="go" type="button">Crop ✓</button>';
         layout();
       }
-      function render() {
-        const px = quad.map((p) => [p[0] * src.width, p[1] * src.height]), o = outSize(px, 1800);
-        const sd = src.getContext('2d').getImageData(0, 0, src.width, src.height).data;
-        const raw = warp(sd, src.width, src.height, px, o.w, o.h), fin = enhance(raw, o.w, o.h, mode);
-        const c = document.createElement('canvas'); c.width = o.w; c.height = o.h; const id = new ImageData(fin, o.w, o.h); c.getContext('2d').putImageData(id, 0, 0); result = c;
+      /* the straightened picture is made small first (quick to show and to switch between looks); full size only when it is used */
+      let sd = null, rawCache = null;
+      const pause = () => new Promise((r) => setTimeout(r, 30));
+      function render(maxSide) {
+        const px = quad.map((p) => [p[0] * src.width, p[1] * src.height]), o = outSize(px, maxSide), key = JSON.stringify([quad, maxSide, src.width]);
+        if (!rawCache || rawCache.key !== key) { if (!sd) sd = src.getContext('2d').getImageData(0, 0, src.width, src.height).data; rawCache = { key, o, raw: warp(sd, src.width, src.height, px, o.w, o.h) }; }
+        const fin = enhance(rawCache.raw, o.w, o.h, mode);
+        const c = document.createElement('canvas'); c.width = o.w; c.height = o.h; c.getContext('2d').putImageData(new ImageData(fin, o.w, o.h), 0, 0); return c;
       }
+      const busy = (t) => { const m = bar.querySelector('.cm'); if (m) m.textContent = t; bar.querySelectorAll('button').forEach((b) => { b.disabled = true; }); };
+      async function preview() { busy('Working…'); await pause(); result = render(1000); bar2(); }
       function bar2() {
         title.textContent = 'Check the result';
         bar.innerHTML = '<div class="cm">Shadows removed and text sharpened.</div>' + [['color', 'Clear colour'], ['bw', 'Black & white'], ['original', 'As photographed']].map((m) => '<button data-c="mode" data-m="' + m[0] + '" type="button" class="' + (mode === m[0] ? 'on' : '') + '">' + m[1] + '</button>').join('') +
@@ -218,11 +232,11 @@
         if (c === 'orig') return finish(file);
         if (c === 'auto') { auto(); return bar1(); }
         if (c === 'full') { quad = FULL(); msg = ''; return bar1(); }
-        if (c === 'rot') { const r = document.createElement('canvas'); r.width = src.height; r.height = src.width; const g = r.getContext('2d'); g.translate(r.width, 0); g.rotate(Math.PI / 2); g.drawImage(src, 0, 0); src = r; auto(); return bar1(); }
-        if (c === 'crop') { step = 2; render(); return bar2(); }
-        if (c === 'mode') { mode = b.dataset.m; render(); return bar2(); }
+        if (c === 'rot') { const r = document.createElement('canvas'); r.width = src.height; r.height = src.width; const g = r.getContext('2d'); g.translate(r.width, 0); g.rotate(Math.PI / 2); g.drawImage(src, 0, 0); src = r; sd = null; rawCache = null; auto(); return bar1(); }
+        if (c === 'crop') { step = 2; return preview(); }
+        if (c === 'mode') { mode = b.dataset.m; return preview(); }
         if (c === 'back') { step = 1; return bar1(); }
-        if (c === 'use') result.toBlob((blob) => finish(blob ? new File([blob], (file.name || 'photo').replace(/\.[^.]+$/, '') + '-scan.jpg', { type: 'image/jpeg' }) : file), 'image/jpeg', 0.9);
+        if (c === 'use') return (async () => { busy('Saving…'); await pause(); render(1800).toBlob((blob) => finish(blob ? new File([blob], (file.name || 'photo').replace(/\.[^.]+$/, '') + '-scan.jpg', { type: 'image/jpeg' }) : file), 'image/jpeg', 0.9); })();
       });
       window.addEventListener('resize', layout);
       auto(); bar1(); requestAnimationFrame(layout);
