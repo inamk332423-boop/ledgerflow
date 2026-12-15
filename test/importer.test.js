@@ -91,6 +91,22 @@ const run = async (names) => { const r = await I.analyze(names.map(file), S); co
     fresh(); const r = await one('payments.xlsx'); assert.strictEqual(r.sheets[0].counts.ERROR, 1); assert.match(r.sheets[0].rows[0].error, /found/);
   });
 
+  console.log('mistakes found by testing');
+  await t('amounts like 45000 in a column with no useful header are amounts, not dates', async () => {
+    fresh(); const r = await I.analyze([new File(['Cust,Ref,Amt\nA Co,X1,45000\nB Co,X2,52000.50\nC Co,X3,39000\n'], 'a.csv')], S);
+    assert.strictEqual(r.sheets[0].entity, 'receivables'); assert.deepStrictEqual(r.sheets[0].rows.map((x) => x.values.total), [45000, 52000.5, 39000]);
+  });
+  await t('two identical expense lines are two expenses, and importing again adds nothing', async () => {
+    fresh(); const csv = 'Date,Category,Amount,Note\n2026-11-03,Travel,20,Taxi\n2026-11-03,Travel,20,Taxi\n'; const f = () => new File([csv], 'e.csv');
+    let r = await I.analyze([f()], S); assert.strictEqual(r.sheets[0].counts.NEW, 2); await I.apply(r, S, null); assert.strictEqual(S.state.expenses.length, 2);
+    r = await I.analyze([f()], S); assert.strictEqual(r.sheets[0].counts.SKIP, 2); assert.strictEqual(r.sheets[0].counts.NEW, 0);
+  });
+  await t('a big file (4000 rows) is checked quickly, also when it is imported a second time', async () => {
+    fresh(); let c = 'Invoice No,Customer,Date,Total\n'; for (let i = 0; i < 4000; i++) c += 'INV-' + i + ',Client ' + (i % 300) + ',2026-11-' + String(i % 28 + 1).padStart(2, '0') + ',' + (100 + i) + '\n';
+    const r = await I.analyze([new File([c], 'big.csv')], S); await I.apply(r, S, null);
+    const t0 = Date.now(); const r2 = await I.analyze([new File([c], 'big.csv')], S); assert.strictEqual(r2.sheets[0].counts.SKIP, 4000); assert.ok(Date.now() - t0 < 3000, 'took ' + (Date.now() - t0) + ' ms');
+  });
+
   console.log('invoice files');
   await t('files in a ZIP are matched to their invoices by number, whatever the spelling of the name', async () => {
     fresh(); const r = await I.analyze([file('with-scans.zip')], S);
