@@ -1,0 +1,17 @@
+W8 = [
+('Keep me logged in on this phone','اس فون پر مجھے لاگ ان رکھیں','أبقني مسجّلًا الدخول على هذا الهاتف'),
+('Ticked: next time the app opens straight in. Not ticked: a one-time login, you log in again after closing the app.','ٹک ہو تو: اگلی بار ایپ سیدھی کھل جائے گی۔ ٹک نہ ہو تو: ایک بار کا لاگ ان، ایپ بند کرنے کے بعد دوبارہ لاگ ان کریں۔','عند التحديد: يفتح التطبيق مباشرة في المرة القادمة. بدون تحديد: دخول لمرة واحدة، تسجّل الدخول مجددًا بعد إغلاق التطبيق.'),
+('Face / fingerprint lock','چہرہ / فنگر پرنٹ لاک','قفل الوجه / البصمة'),
+('On. The app opens with your face or fingerprint instead of the PIN.','آن ہے۔ ایپ PIN کی بجائے آپ کے چہرے یا فنگر پرنٹ سے کھلتی ہے۔','مفعّل. يُفتح التطبيق بوجهك أو بصمتك بدل الرمز.'),
+('Open the app with your face or fingerprint instead of the PIN.','PIN کی بجائے اپنے چہرے یا فنگر پرنٹ سے ایپ کھولیں۔','افتح التطبيق بوجهك أو بصمتك بدل الرمز.'),
+('Turn on','آن کریں','تشغيل'),
+('Turn off','بند کریں','إيقاف'),
+('🔓 Unlock with face / fingerprint','🔓 چہرے / فنگر پرنٹ سے کھولیں','🔓 افتح بالوجه / البصمة'),
+('Face / fingerprint lock is on.','چہرہ / فنگر پرنٹ لاک آن ہو گیا۔','تم تفعيل قفل الوجه / البصمة.'),
+('Face / fingerprint lock is off.','چہرہ / فنگر پرنٹ لاک بند ہو گیا۔','تم إيقاف قفل الوجه / البصمة.'),
+('The face or fingerprint check was cancelled.','چہرے یا فنگر پرنٹ کی جانچ منسوخ ہو گئی۔','تم إلغاء فحص الوجه أو البصمة.'),
+('The face or fingerprint check did not work. Use your PIN.','چہرے یا فنگر پرنٹ کی جانچ کام نہیں کر سکی۔ اپنا PIN استعمال کریں۔','لم ينجح فحص الوجه أو البصمة. استخدم الرمز.'),
+('Please log in again.','براہ کرم دوبارہ لاگ ان کریں۔','يرجى تسجيل الدخول مجددًا.'),
+('This phone has no face or fingerprint lock set up. Turn one on in the phone settings first.','اس فون پر چہرے یا فنگر پرنٹ کا لاک سیٹ نہیں ہے۔ پہلے فون کی سیٹنگز میں آن کریں۔','لم يُعدّ هذا الهاتف قفل وجه أو بصمة. فعّل واحدًا من إعدادات الهاتف أولًا.'),
+('The face or fingerprint lock was not set up.','چہرے یا فنگر پرنٹ کا لاک سیٹ نہیں ہو سکا۔','لم يتم إعداد قفل الوجه أو البصمة.'),
+]

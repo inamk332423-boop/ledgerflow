@@ -114,6 +114,12 @@
     /* ---- sign-in (PIN). This protects the app screens on this device, not the stored data itself. ---- */
     signedIn: () => !!session && state.team.some((t) => t.id === session && !t.blocked),
     signOut() { session = null; },
+    /* open the app for the person who is logged in on this phone without the PIN: used by "keep me logged in" and the face lock */
+    resume(id) {
+      const u = state.team.find((t) => t.id === id); if (!u || u.blocked) return false;
+      const a = state.live.account; if (a && a.userId !== id) return false;
+      session = id; state.me = id; save(); return true;
+    },
     isAccount: () => !!state.live.account,
     pinLenOf: (id) => { if (state.live.account && state.live.account.userId === id) return state.live.account.lock.len; const u = state.team.find((t) => t.id === id); return (u && u.pinLen) || 0; },
     hasAdminPin: () => !!state.live.account || state.team.some((t) => t.role === 'admin' && !!t.pinHash),

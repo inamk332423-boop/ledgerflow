@@ -9,6 +9,7 @@
     let mode = '';        /* '' = the first screen (login, or the PIN pad when logged in); otherwise login | signup | choose */
     let pending = null;   /* log-in details while the person chooses between two companies */
     let busy = false;
+    let wantKeep = true;  /* the "keep me logged in" tick of the last log-in */
 
     const field = (name, label, attrs) => '<label>' + label + '</label><input name="' + name + '" ' + (attrs || '') + '>';
     const pinField = (name, label) => field(name, label, 'type="password" inputmode="numeric" maxlength="6" autocomplete="off"');
@@ -32,7 +33,8 @@
       const legacy = !acc() && (S.hasAdminPin() || st().localOnly || hasWork()); /* this phone already holds phone-only data */
       let body = '';
       if (m === 'login') {
-        body = '<form data-submit="acc-login">' + mobileField(acc() ? '+' + acc().mobile : '') + pinField('pin', 'PIN (6 digits)') + serverField() +
+        body = '<form data-submit="acc-login">' + mobileField(acc() ? '+' + acc().mobile : '') + pinField('pin', 'PIN (6 digits)') +
+          '<label class="chk"><input type="checkbox" name="keep" checked> Keep me logged in on this phone</label><p class="muted keephint">Ticked: next time the app opens straight in. Not ticked: a one-time login, you log in again after closing the app.</p>' + serverField() +
           '<button class="btn wide">Log in</button></form>' + note +
           '<p class="muted center">Your user name is your mobile number. Your password is your 6-digit PIN. Staff: your admin gives you both. Forgot the PIN? Ask your admin to reset it.</p>' +
           '<div class="center">' + (acc() ? link('acc-forget', 'Remove this account from this phone') + ' ' : '') + link('acc-signup', 'Create company account') + '</div>' +
@@ -60,6 +62,7 @@
     function finished(r) {
       if (!r) return say('');
       if (r.choose) { mode = 'choose'; return h.showLock(); }
+      Keep.set(wantKeep); Keep.mark(); /* a one-time login is forgotten at the next fresh start */
       mode = ''; pending = null; h.afterSignIn();
     }
     /* this phone holds records the company does not have: first choice is to add them to the company, so nothing is lost */
@@ -96,6 +99,8 @@
         '<label>Start with</label><select name="preset">' + opts(Object.keys(S.PRESETS).map((k) => ({ v: k, t: S.PRESETS[k].label })), 'field') + '</select>' +
         '<p class="muted">You can fine-tune every permission afterwards under Access. This needs internet.</p><button class="btn">Add person</button></form></div>';
     }
+    const bioRow = () => !Bio.supported() ? '' : '<div class="row"><div><b>Face / fingerprint lock</b><small>' + (Bio.enabled() ? 'On. The app opens with your face or fingerprint instead of the PIN.' : 'Open the app with your face or fingerprint instead of the PIN.') + '</small></div>' +
+      (Bio.enabled() ? '<button class="btn sm ghost" data-act="bio-off">Turn off</button>' : '<button class="btn sm" data-act="bio-on">Turn on</button>') + '</div>';
     function accountCard() {
       const a = acc(), u = S.user();
       const list = [].concat.apply([], S.PERMS.map((g) => g[1].filter((p) => S.can(p[0])).map((p) => p[1])));
@@ -104,12 +109,15 @@
         (u.email ? '<div class="row"><small>E-mail</small><span>' + esc(u.email) + '</span></div>' : '') +
         '<p class="muted">' + esc(u.role === 'admin' ? 'Full access to every screen and job.' : (list.join(', ') || 'No access yet. Ask the admin.')) + '</p>' +
         '<form data-submit="mypin"><div class="two"><div>' + pinField('cur', 'Current PIN') + '</div><div>' + pinField('pin', 'New PIN (6 digits)') + '</div></div><button class="btn">Change my PIN</button></form>' +
+        bioRow() +
         '<div class="btnrow"><button class="btn ghost" data-act="signout">Lock</button><button class="btn ghost" data-act="acc-logout">Log out of company</button></div></div>';
     }
 
     const permsOf = (keys) => { const o = {}; keys.forEach((k) => { o[k] = 1; }); return o; };
 
     const actions = {
+      'bio-on': () => Bio.enable(S.user().id, S.user().name).then(() => { Keep.set(true); Keep.mark(); render(); toast('Face / fingerprint lock is on.'); }).catch((e) => toast(e && e.name === 'NotAllowedError' ? 'The face or fingerprint check was cancelled.' : (e.message || String(e)), true)),
+      'bio-off': () => { Bio.disable(); render(); toast('Face / fingerprint lock is off.'); },
       'acc-open': () => { phoneOnly = false; go('login'); },
       'acc-login': () => go('login'),
       'acc-signup': () => go('signup'),
@@ -130,13 +138,13 @@
         const n = Live.unsent();
         if (!confirm(n ? n + ' change(s) on this phone were never sent to the server and would be lost. A backup file of this phone is saved first. Remove the account anyway?' : 'Remove this account and its records from this phone?')) return;
         if (n) Live.safety('forget');
-        mode = ''; S.leaveAccount(); h.showLock();
+        mode = ''; Bio.disable(); S.leaveAccount(); h.showLock();
       },
       'acc-pick': (el) => run('Logging in…', async () => finished(await Live.login(pending.server, Object.assign({}, pending.data, { orgId: el.dataset.id }), confirmReplace))),
       'acc-logout': () => {
         const waiting = Live.pendingCount();
         if (!confirm('Log out of ' + st().settings.company + ' on this phone? The company records are removed from this phone.' + (waiting ? ' ' + waiting + ' change(s) have not been sent yet.' : ''))) return;
-        Live.logout().then((done) => { if (done === false) return; mode = ''; h.showLock(); toast('Logged out.'); }).catch((e) => toast(e.message, true));
+        Live.logout().then((done) => { if (done === false) return; Bio.disable(); mode = ''; h.showLock(); toast('Logged out.'); }).catch((e) => toast(e.message, true));
       },
       'acc-whatsapp': () => h.openWhatsApp(shareTo, shareText),
       'acc-copy': () => { if (navigator.clipboard) navigator.clipboard.writeText(shareText).then(() => toast('Copied.'), () => toast('Select the text and copy it.', true)); else toast('Select the text and copy it.', true); }
@@ -146,7 +154,7 @@
       'acc-login': (f) => {
         const d = fd(f);
         if (!d.mobile.trim() || !/^\d{6}$/.test(d.pin)) return say('Enter your mobile number and 6-digit PIN.');
-        pending = { server: d.server, data: { mobile: d.mobile, pin: d.pin } };
+        wantKeep = !!d.keep; pending = { server: d.server, data: { mobile: d.mobile, pin: d.pin } };
         return run('Logging in…', async () => { const r = await Live.login(d.server, pending.data, confirmReplace); if (r && r.choose) pending.choose = r.choose; finished(r); });
       },
       'acc-signup': (f) => {
@@ -155,6 +163,7 @@
         if (!/^\d{6}$/.test(d.pin)) return say('The PIN must be 6 digits.');
         if (d.pin !== d.pin2) return say('The two PINs do not match.');
         if (!acc() && hasWork() && !d.carry && !confirm('The records now on this phone will be removed, because the new company starts empty. Continue without copying them?')) return;
+        wantKeep = true;
         return run('Creating your company…', async () => finished(await Live.signup(d.server, { company: d.company, name: d.name, mobile: d.mobile, email: d.email, pin: d.pin, otp: d.otp }, !!d.carry)));
       }
     };
