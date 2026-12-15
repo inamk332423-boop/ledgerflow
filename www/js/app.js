@@ -552,6 +552,7 @@
     const other = account.screen(msg);
     if (other) { $('#lock').innerHTML = other; return; }
     const mine = S.isAccount();
+    if (bioAuto && mine && Bio.enabled() && st().live.token) { bioAuto = false; setTimeout(bioUnlock, 200); }
     if (mine) lockPick = st().me;
     const setup = !S.hasAdminPin(), users = st().team;
     if (!users.some((u) => u.id === lockPick)) lockPick = (users.find((u) => u.id === st().me) || users[0]).id;
@@ -562,8 +563,17 @@
         : '<label>Who is signing in?</label><select id="lock-user">' + opts(users.map((u) => ({ v: u.id, t: u.name + (u.blocked ? ' (blocked)' : '') })), lockPick) + '</select>') +
       '<div class="dots">' + '●'.repeat(lockPin.length) + '<span class="dim">' + '○'.repeat(Math.max(0, (setup ? 4 : (S.pinLenOf(lockPick) || 4)) - lockPin.length)) + '</span></div>' +
       '<div class="err">' + esc(msg || '') + '</div>' +
+      (mine && Bio.enabled() && st().live.token ? '<button type="button" class="btn wide" data-act="bio-unlock">🔓 Unlock with face / fingerprint</button>' : '') +
       '<div class="pad">' + keys.map((k) => '<button type="button" data-key="' + k + '">' + k + '</button>').join('') + '</div>' +
       '<div class="center">' + (mine ? '<button type="button" class="linkbtn" data-act="acc-relogin">Forgot PIN or switch account</button>' : '<button type="button" class="linkbtn" data-act="acc-open">Log in or create a company account</button>') + '</div></div>';
+  }
+  /* face / fingerprint: the phone checks the person, then the kept sign-in opens */
+  let bioAuto = false;
+  function bioUnlock() {
+    Bio.verify().then((ok) => {
+      if (ok && st().live.token && S.resume(Bio.userId() || st().me)) { lockPin = ''; afterSignIn(); }
+      else if (lockOpen()) drawLock(ok ? 'Please log in again.' : 'The face or fingerprint check did not work. Use your PIN.');
+    });
   }
   function pressKey(k) {
     if (k === '⌫') lockPin = lockPin.slice(0, -1);
@@ -1042,6 +1052,7 @@
     'save-slip': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); const b = p && dataUrlBlob(p.slip); if (b) saveFile(p.slipName || 'slip.pdf', b); },
     'receipt-pdf': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); if (p) saveFile('receipt-' + p.no + '.pdf', receiptPdf(p)); },
     'use-ref': (el) => { const i = document.querySelector('[name="ref"]'); if (i) { i.value = el.dataset.val; $('#slip-info').textContent = 'Reference set to ' + el.dataset.val + '.'; } },
+    'bio-unlock': () => bioUnlock(),
     signout: () => { account.reset(); S.signOut(); showLock(); },
     'toggle-paid': () => { views._paid = !views._paid; render(true); },
     'team-access': (el) => accessDialog(el.dataset.id),
@@ -1175,7 +1186,7 @@
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) hiddenAt = Date.now();
-    else if (S.signedIn() && hiddenAt && Date.now() - hiddenAt > 60000) { S.signOut(); showLock(); }
+    else if (S.signedIn() && hiddenAt && Date.now() - hiddenAt > 60000 && Keep.relock(Bio.enabled())) { S.signOut(); bioAuto = true; showLock(); }
   });
   document.addEventListener('click', (e) => {
     const kb = e.target.closest('[data-key]');
@@ -1299,6 +1310,13 @@
     Attach.toPdf(f).then((r) => { const b = dataUrlBlob(r.data); if (b) saveFile(r.name, b); if (r.note) toast(r.note); }).catch((e) => toast(e.message, true));
   };
   account.install(actions, submits);
+  /* a stored company sign-in: forget it (one-time login), open straight in (kept), ask for the face, or show the PIN pad */
+  (function startupLogin() {
+    const how = Keep.startup(!!st().live.token, Bio.enabled());
+    if (how === 'forget') Live.forgetSession().then(() => { if (!S.signedIn()) showLock(); });
+    else if (how === 'resume') S.resume(st().me);
+    else if (how === 'face') bioAuto = true;
+  })();
   if (S.signedIn()) render(); else showLock();
   /* a file with everything on this phone, saved before the phone's records are replaced or lost */
   Live.onSafety((json, why) => saveFile('ledgerflow-phone-backup-' + S.today() + '-' + why + '.json', new Blob([json], { type: 'application/json' })));

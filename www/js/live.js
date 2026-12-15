@@ -275,6 +275,13 @@
     adminCache = null; S.leaveAccount(); return true;
   }
 
+  /* a one-time login that ended: send what is waiting, end this device's session on the server, keep the phone's records */
+  async function forgetSession() {
+    try { await sync(); } catch (e) { /* offline: the records stay on the phone and go next time */ }
+    if (L().token) await api('POST', '/api/logout', {}).catch(() => {});
+    disconnect();
+  }
+
   /* ---- admin tools (admin devices only) ---- */
   async function loadAdmin(force) {
     if (!L().token || L().role !== 'admin') return null;
@@ -288,6 +295,7 @@
   }
 
   window.Live = {
+    forgetSession,
     signup, login, logout, changePin, addUser, updateUser, removeUser, otpSend,
     status, serverCopy, unsent: () => collect().length, safety: (why) => safetyCopy(why), onSafety: (f) => { safetyHook = f; },
     start, touch, sync, probe, connect, disconnect, loadAdmin, hasLocalData, pendingCount,

@@ -93,6 +93,10 @@ Every photo (camera, library, file or shared) opens in a crop editor (`www/js/cr
 
 WhatsApp does not let other apps take its pictures, so the WhatsApp button opens WhatsApp, the person takes a screenshot of the slip, and on returning LedgerFlow offers "Add my screenshot" at once (the newest picture in the library); it is then cropped and attached to the form that was open, or offered as an expense, slip or receivable if the app was restarted. On a computer the screen can be captured directly.
 
+## Staying logged in and the face lock
+
+The login page has a "Keep me logged in on this phone" tick (on by default). Ticked: the app opens straight in next time. Not ticked: a one-time login; after the app is closed the next fresh start asks for the mobile number and PIN again (the phone's records stay and unsent changes are sent first). Under My account, "Face / fingerprint lock" makes the app ask for the phone's Face ID or fingerprint (also after being away for a minute) instead of leaving it open; the PIN pad stays as the fallback. In the browser it uses WebAuthn (needs https); in the Android app it uses `@capgo/capacitor-native-biometric`, so run `npx cap sync android` after updating. `node test/keep.test.js` covers the rules.
+
 ## Languages
 
 The app works in English, Urdu (اردو) and Arabic (العربية). The login page asks for the language first; it is remembered, and can be changed any time from the 🌐 button at the top or under Settings. Urdu and Arabic run right to left.
