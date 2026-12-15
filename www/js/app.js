@@ -445,12 +445,14 @@
       ${!st().contacts.some((c) => c.type === K.type) ? `<p class="muted">${S.can('add_contacts') ? 'No ' + K.who.toLowerCase() + 's yet. Choose “+ Add new ' + K.who.toLowerCase() + '…” in the list above.' : 'No ' + K.who.toLowerCase() + 's yet. Ask the admin to add one.'}</p>` : ''}`);
   }
 
+  const contactOf = (r) => S.contact(r.contactId);
   function recordDetail(kind, id) {
     const r = st()[kind].find((x) => x.id === id); if (!r) return;
     const pays = st().payments.filter((p) => p.kind === kind && p.recordId === id);
     const pend = S.pendingOf(kind, r); const s = S.statusOf(kind, r);
     modal(`<h3>${esc(r.doc)} ${chip(s)}</h3>
-      <p><b>${esc(S.contactName(r.contactId))}</b><br><small class="muted">Date ${esc(r.date)} · Due ${esc(r.due)}${r.note ? ' · ' + esc(r.note) : ''}</small></p>
+      <div class="row"><div><b>${esc(S.contactName(r.contactId))}</b><small class="${contactOf(r) && contactOf(r).phone ? '' : 'neg'}">${contactOf(r) && contactOf(r).phone ? esc(contactOf(r).phone) : 'No mobile number yet'}</small></div>${S.can('add_contacts') && contactOf(r) ? `<button class="btn sm ghost" data-act="edit-contact" data-id="${r.contactId}" data-bk="${kind}" data-bid="${id}">${contactOf(r).phone ? 'Edit contact' : '＋ Add mobile number'}</button>` : ''}</div>
+      <p><small class="muted">Date ${esc(r.date)} · Due ${esc(r.due)}${r.note ? ' · ' + esc(r.note) : ''}</small></p>
       <div class="grid3"><div class="card stat"><small>Total</small><b>${money(r.total)}</b></div><div class="card stat"><small>Paid</small><b>${money(S.paidOf(kind, id))}</b></div><div class="card stat"><small>Pending</small><b class="${pend > 0 ? 'neg' : 'pos'}">${money(pend)}</b></div></div>
       ${r.attachment ? '<div class="row"><div><b>Attachment</b><small>' + esc(r.attachmentName || 'file') + '</small></div><button class="btn sm ghost" data-act="view-att" data-kind="' + kind + '" data-id="' + r.id + '">View</button></div>' : ''}
       ${kind === 'receivables' && pend > 0 ? followBlock(r) : ''}
@@ -480,9 +482,10 @@
       <div class="btnrow noprint">${p.slip ? '<button class="btn ghost" data-act="view-slip" data-id="' + p.id + '">View slip</button>' : ''}<button class="btn" data-act="receipt-pdf" data-id="${p.id}">Download PDF</button><button class="btn ghost" data-act="share" data-text="${esc(text)}">Share</button><button class="btn ghost" data-act="close">Close</button></div>`);
   }
 
-  function contactForm(c) {
+  /* back = { kind, id }: the receivable or payable to return to after saving (so a forgotten mobile number can be added from it) */
+  function contactForm(c, back) {
     modal(`<h3>${c ? 'Edit' : 'New'} contact</h3><form data-submit="contact">
-      <input type="hidden" name="id" value="${c ? c.id : ''}">
+      <input type="hidden" name="id" value="${c ? c.id : ''}"><input type="hidden" name="backKind" value="${back ? back.kind : ''}"><input type="hidden" name="backId" value="${back ? back.id : ''}">
       <label>Name</label><input name="name" value="${esc(c ? c.name : '')}">
       <div class="two"><div><label>Type</label><select name="type">${opts([{ v: 'client', t: 'Client' }, { v: 'supplier', t: 'Supplier' }], c ? c.type : 'client')}</select></div>
       <div><label>Phone (WhatsApp)</label><input name="phone" inputmode="tel" placeholder="0501234567 or +966501234567" value="${esc(c ? c.phone : '')}"></div></div>
@@ -512,7 +515,7 @@
     const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
   }
   function whatsapp(contactId, pending, doc) {
-    const c = S.contact(contactId); if (!c || !c.phone) return toast('Add a phone number to this contact first.', true);
+    const c = S.contact(contactId); if (!c || !c.phone) { if (c && S.can('add_contacts')) { contactForm(c); toast('Add the mobile number, then send the reminder again.'); return; } return toast('Add a phone number to this contact first.', true); }
     const msg = I18n.t(`Hello ${c.name}, this is a friendly reminder from ${st().settings.company}: ${S.moneyText(pending)} is pending${doc ? ' on ' + doc : ''}. Thank you.`);
     const num = Scan.waNumber(c.phone, st().settings.countryCode);
     if (!num) return toast('The phone number for ' + c.name + ' (' + c.phone + ') does not look right. Edit the contact and write it like 0501234567 or +966501234567.', true);
@@ -1090,7 +1093,7 @@
     'new-expense': () => { invoice = null; expenseForm(); },
     'new-contact': () => contactForm(null),
     'open-contact': (el) => contactDetail(el.dataset.id),
-    'edit-contact': (el) => contactForm(S.contact(el.dataset.id)),
+    'edit-contact': (el) => contactForm(S.contact(el.dataset.id), el.dataset.bk ? { kind: el.dataset.bk, id: el.dataset.bid } : null),
     'exp-status': (el) => guard(() => { S.setExpenseStatus(el.dataset.id, el.dataset.s); render(); }),
     receipt: (el) => receipt(el.dataset.id),
     print: () => { document.body.classList.add('printing'); window.print(); setTimeout(() => document.body.classList.remove('printing'), 500); },
@@ -1146,7 +1149,7 @@
     contact: (f) => {
       const d = fd(f);
       if (d.phone && d.phone.trim() && !Scan.waNumber(d.phone, st().settings.countryCode)) throw new Error('That phone number does not look right. Write it like 0501234567 or +966501234567.');
-      S.saveContact(d); closeModal(); render(); toast('Contact saved.');
+      S.saveContact(d); closeModal(); render(true); if (d.backId) recordDetail(d.backKind, d.backId); toast('Contact saved.');
     },
     record: (f) => {
       const d = fd(f);

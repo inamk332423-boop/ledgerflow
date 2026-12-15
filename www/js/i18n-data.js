@@ -724,7 +724,11 @@
 "The face or fingerprint check was cancelled.": "چہرے یا فنگر پرنٹ کی جانچ منسوخ ہو گئی۔",
 "The face or fingerprint check did not work. Use your PIN.": "چہرے یا فنگر پرنٹ کی جانچ کام نہیں کر سکی۔ اپنا PIN استعمال کریں۔",
 "This phone has no face or fingerprint lock set up. Turn one on in the phone settings first.": "اس فون پر چہرے یا فنگر پرنٹ کا لاک سیٹ نہیں ہے۔ پہلے فون کی سیٹنگز میں آن کریں۔",
-"The face or fingerprint lock was not set up.": "چہرے یا فنگر پرنٹ کا لاک سیٹ نہیں ہو سکا۔"
+"The face or fingerprint lock was not set up.": "چہرے یا فنگر پرنٹ کا لاک سیٹ نہیں ہو سکا۔",
+"No mobile number yet": "ابھی موبائل نمبر نہیں ہے",
+"＋ Add mobile number": "＋ موبائل نمبر شامل کریں",
+"Edit contact": "رابطہ ایڈٹ کریں",
+"Add the mobile number, then send the reminder again.": "موبائل نمبر شامل کریں، پھر یاد دہانی دوبارہ بھیجیں۔"
 });
   I18n.add('ar', {
 "Back to home": "العودة إلى الرئيسية",
@@ -1449,6 +1453,10 @@
 "The face or fingerprint check was cancelled.": "تم إلغاء فحص الوجه أو البصمة.",
 "The face or fingerprint check did not work. Use your PIN.": "لم ينجح فحص الوجه أو البصمة. استخدم الرمز.",
 "This phone has no face or fingerprint lock set up. Turn one on in the phone settings first.": "لم يُعدّ هذا الهاتف قفل وجه أو بصمة. فعّل واحدًا من إعدادات الهاتف أولًا.",
-"The face or fingerprint lock was not set up.": "لم يتم إعداد قفل الوجه أو البصمة."
+"The face or fingerprint lock was not set up.": "لم يتم إعداد قفل الوجه أو البصمة.",
+"No mobile number yet": "لا يوجد رقم جوال بعد",
+"＋ Add mobile number": "＋ أضف رقم الجوال",
+"Edit contact": "تعديل جهة الاتصال",
+"Add the mobile number, then send the reminder again.": "أضف رقم الجوال ثم أرسل التذكير مرة أخرى."
 });
 })();
