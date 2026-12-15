@@ -710,7 +710,11 @@
 "📸 Add my screenshot": "📸 میرا اسکرین شاٹ شامل کریں",
 "🖥️ Capture the screen": "🖥️ اسکرین کیپچر کریں",
 "Not now": "ابھی نہیں",
-"Could not capture the screen.": "اسکرین کیپچر نہیں ہو سکی۔"
+"Could not capture the screen.": "اسکرین کیپچر نہیں ہو سکی۔",
+"No mobile number yet": "ابھی موبائل نمبر نہیں ہے",
+"＋ Add mobile number": "＋ موبائل نمبر شامل کریں",
+"Edit contact": "رابطہ ایڈٹ کریں",
+"Add the mobile number, then send the reminder again.": "موبائل نمبر شامل کریں، پھر یاد دہانی دوبارہ بھیجیں۔"
 });
   I18n.add('ar', {
 "Back to home": "العودة إلى الرئيسية",
@@ -1421,6 +1425,10 @@
 "📸 Add my screenshot": "📸 أضف لقطة الشاشة",
 "🖥️ Capture the screen": "🖥️ التقاط الشاشة",
 "Not now": "ليس الآن",
-"Could not capture the screen.": "تعذّر التقاط الشاشة."
+"Could not capture the screen.": "تعذّر التقاط الشاشة.",
+"No mobile number yet": "لا يوجد رقم جوال بعد",
+"＋ Add mobile number": "＋ أضف رقم الجوال",
+"Edit contact": "تعديل جهة الاتصال",
+"Add the mobile number, then send the reminder again.": "أضف رقم الجوال ثم أرسل التذكير مرة أخرى."
 });
 })();
