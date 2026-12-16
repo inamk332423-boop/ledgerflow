@@ -37,7 +37,7 @@ self.addEventListener('fetch', (e) => {
   /* never touch anything that is not a plain read of this app's own files: the sync server, other sites, uploads */
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   /* videos are streamed in pieces (Range requests) straight from the network; they are not kept offline */
-  if (url.pathname.includes('/videos/') || req.headers.has('range')) return;
+  if (url.pathname.includes('/videos/') || (req.headers && req.headers.has('range'))) return;
 
   if (url.pathname.includes('/vendor/')) { /* cache first: these files never change */
     e.respondWith(caches.open(VENDOR).then((c) => c.match(req).then((hit) => hit || fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; }))));
