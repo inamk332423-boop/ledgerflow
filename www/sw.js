@@ -1,8 +1,8 @@
 /* LedgerFlow service worker: the app opens instantly and works with no internet. */
-const CACHE = 'ledgerflow-v16';          /* app files: replaced on every release */
+const CACHE = 'ledgerflow-v17';          /* app files: replaced on every release */
 const SHARE = 'ledgerflow-share';       /* files sent to the app from WhatsApp or another app, waiting to be attached */
 const VENDOR = 'ledgerflow-vendor-v1';  /* the receipt-reading engine: big, never changes, kept between releases */
-const SHELL = ['./', 'index.html', 'offline.html', 'css/app.css', 'js/i18n.js', 'js/i18n-data.js', 'js/store.js', 'js/live.js', 'js/sync.js', 'js/attach.js', 'js/xlsx.js', 'js/crop.js', 'js/importer.js', 'js/scan.js', 'js/pwa.js', 'js/keep.js', 'js/account.js', 'js/app.js', 'manifest.webmanifest', 'img/sar.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
+const SHELL = ['./', 'index.html', 'offline.html', 'css/app.css', 'js/i18n.js', 'js/i18n-data.js', 'js/store.js', 'js/live.js', 'js/sync.js', 'js/attach.js', 'js/xlsx.js', 'js/crop.js', 'js/importer.js', 'js/scan.js', 'js/pwa.js', 'js/keep.js', 'js/library.js', 'js/account.js', 'js/app.js', 'manifest.webmanifest', 'img/sar.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 const HEAVY = ['vendor/tesseract/tesseract.min.js', 'vendor/tesseract/worker.min.js', 'vendor/tesseract/tesseract-core-lstm.wasm.js', 'vendor/tesseract/lang/eng.traineddata'];
 
 self.addEventListener('install', (e) => {
@@ -36,6 +36,8 @@ self.addEventListener('fetch', (e) => {
   }
   /* never touch anything that is not a plain read of this app's own files: the sync server, other sites, uploads */
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+  /* videos are streamed in pieces (Range requests) straight from the network; they are not kept offline */
+  if (url.pathname.includes('/videos/') || (req.headers && req.headers.has('range'))) return;
 
   if (url.pathname.includes('/vendor/')) { /* cache first: these files never change */
     e.respondWith(caches.open(VENDOR).then((c) => c.match(req).then((hit) => hit || fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; }))));

@@ -419,13 +419,39 @@
   views.more = () => {
     const items = [
       ['contacts', '👥', 'Contacts', S.can('view_contacts')], ['reports', '📊', 'Reports', S.can('view_reports')],
-      ['sync', '🔄', 'Sync Center', S.isAdmin()], ['live', '🔌', 'Live Sync', S.isAdmin()],
+      ['help', '🎓', 'Help library', true], ['sync', '🔄', 'Sync Center', S.isAdmin()], ['live', '🔌', 'Live Sync', S.isAdmin()],
       ['team', '🛡️', 'Team & access', S.isAdmin()], ['settings', '⚙️', S.isAdmin() ? 'Settings' : 'My account', true], ['followups', '📞', 'Follow-ups', true]
     ].filter((x) => x[3]);
     return '<div class="menu">' + items.map((x) => '<a class="card tile" href="#' + x[0] + '"><span>' + x[1] + '</span>' + x[2] + '</a>').join('') +
       (S.isAccount() ? '' : '<button class="card tile" data-act="acc-open"><span>🏢</span>Company account</button>') +
       '<button class="card tile" data-act="signout"><span>🔒</span>' + (S.isAccount() ? 'Lock' : 'Sign out') + '</button></div>' + (window.PWA ? PWA.card() : '');
   };
+
+
+  /* ---------- Help library and "what's new" ---------- */
+  const lessonHasVideo = (id) => { const l = Library.lesson(id); return !!(l && l.video); };
+  views.help = () => {
+    Library.markSeen();
+    const un = new Set(Library.unseen().map((r) => r.id));
+    return '<div class="card"><h3>What\'s new</h3>' + Library.RELEASES.map((r) => '<div class="row tap" data-act="open-lesson" data-id="' + r.lesson + '"><div><b>' + esc(r.title) + '</b><small>' + esc(r.date) + ' · ' + esc(r.text) + '</small></div><span>' + (lessonHasVideo(r.lesson) ? '🎬' : '›') + '</span></div>').join('') + '</div>' +
+      '<h4>Lessons</h4><p class="muted">Short steps, and a video for the main functions. Tap a lesson.</p><div class="menu">' +
+      Library.LESSONS.map((l) => '<button class="card tile" data-act="open-lesson" data-id="' + l.id + '"><span>' + l.icon + '</span>' + esc(l.title) + (l.video ? ' 🎬' : '') + '</button>').join('') + '</div>';
+  };
+  function lessonModal(id) {
+    const l = Library.lesson(id); if (!l) return;
+    modal('<h3><span>' + l.icon + '</span> ' + esc(l.title) + '</h3>' +
+      (l.video ? '<video controls playsinline preload="metadata" style="width:100%;max-height:60vh;border-radius:12px;background:#000" src="' + esc(l.video) + '"></video><p class="muted">The video needs an internet connection.</p>' : '') +
+      '<ol class="lesson" style="padding-left:20px;line-height:1.5">' + l.steps.map((t) => '<li style="margin:8px 0">' + esc(t) + '</li>').join('') + '</ol>' +
+      '<div class="btnrow"><button class="btn" data-act="lesson-go" data-to="' + l.go + '">Try it now</button><button class="btn ghost" data-act="close">Close</button></div>');
+  }
+  /* once after an update: what is new, with a way to the lesson or video */
+  function announce() {
+    if (!S.signedIn() || lockOpen() || $('#modal').classList.contains('open')) return;
+    const un = Library.unseen(); if (!un.length) return;
+    Library.markSeen();
+    modal('<h3>🎉 New in LedgerFlow</h3>' + un.map((r) => '<div class="row tap" data-act="open-lesson" data-id="' + r.lesson + '"><div><b>' + esc(r.title) + '</b><small>' + esc(r.text) + '</small></div><span>' + (lessonHasVideo(r.lesson) ? '🎬 Watch' : 'Learn') + '</span></div>').join('') +
+      '<div class="btnrow"><button class="btn" data-act="go-help">Open the Help library</button><button class="btn ghost" data-act="close">Close</button></div>');
+  }
 
   /* ---------- modals / forms ---------- */
   function recordForm(kind) {
@@ -602,6 +628,7 @@
     if (location.hash && location.hash !== '#home') location.hash = '#home';
     render();
     const nf = S.newFollowUps().length;
+    setTimeout(announce, 1500);
     toast(nf ? 'Welcome, ' + S.user().name + '. You have ' + nf + ' new follow-up' + (nf > 1 ? 's' : '') + '.' : 'Welcome, ' + S.user().name);
   }
 
@@ -1056,6 +1083,9 @@
     'receipt-pdf': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); if (p) saveFile('receipt-' + p.no + '.pdf', receiptPdf(p)); },
     'use-ref': (el) => { const i = document.querySelector('[name="ref"]'); if (i) { i.value = el.dataset.val; $('#slip-info').textContent = 'Reference set to ' + el.dataset.val + '.'; } },
     'bio-unlock': () => bioUnlock(),
+    'open-lesson': (el) => lessonModal(el.dataset.id),
+    'go-help': () => { closeModal(); location.hash = '#help'; },
+    'lesson-go': (el) => { closeModal(); location.hash = '#' + el.dataset.to; },
     signout: () => { account.reset(); S.signOut(); showLock(); },
     'toggle-paid': () => { views._paid = !views._paid; render(true); },
     'team-access': (el) => accessDialog(el.dataset.id),
@@ -1225,7 +1255,7 @@
   });
 
   /* ---------- router ---------- */
-  const TITLES = { home: 'Dashboard', receivables: 'Receivables', payables: 'Payables', expenses: 'Expenses', more: 'More', contacts: 'Contacts', reports: 'Reports', sync: 'Sync Center', live: 'Live Sync', settings: 'Settings', team: 'Team & access', assign: 'Assign records', followups: 'Follow-ups' };
+  const TITLES = { home: 'Dashboard', receivables: 'Receivables', payables: 'Payables', expenses: 'Expenses', more: 'More', contacts: 'Contacts', reports: 'Reports', sync: 'Sync Center', live: 'Live Sync', settings: 'Settings', help: 'Help library', team: 'Team & access', assign: 'Assign records', followups: 'Follow-ups' };
   const TABS = ['home', 'receivables', 'payables', 'expenses', 'more'];
   const route = () => { const r = location.hash.replace('#', '') || 'home'; return views[r] ? r : 'home'; };
 
@@ -1320,7 +1350,8 @@
     else if (how === 'resume') S.resume(st().me);
     else if (how === 'face') bioAuto = true;
   })();
-  if (S.signedIn()) render(); else showLock();
+  Library.legacyStart(['contacts', 'receivables', 'payables', 'expenses'].some((c) => st()[c].length)); Library.firstRun();
+  if (S.signedIn()) { render(); setTimeout(announce, 1500); } else showLock();
   /* a file with everything on this phone, saved before the phone's records are replaced or lost */
   Live.onSafety((json, why) => saveFile('ledgerflow-phone-backup-' + S.today() + '-' + why + '.json', new Blob([json], { type: 'application/json' })));
   window.addEventListener('beforeunload', (e) => { if (Live.status().n) { e.preventDefault(); e.returnValue = ''; } });
