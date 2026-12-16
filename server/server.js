@@ -230,15 +230,25 @@ async function api(req, res, url) {
 }
 
 /* ---------- serve the web app (so phones can also use it in a browser) ---------- */
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.traineddata': 'application/octet-stream', '.txt': 'text/plain' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.mp4': 'video/mp4', '.webm': 'video/webm', '.traineddata': 'application/octet-stream', '.txt': 'text/plain' };
 function serveStatic(req, res, url) {
   let p = path.normalize(decodeURIComponent(url.pathname)).replace(/^([\\/]\.\.)+/, '');
   if (p.endsWith(path.sep) || p === '') p = path.join(p, 'index.html');
   const f = path.join(WWW, p);
   if (!f.startsWith(WWW)) { res.writeHead(403); return res.end(); }
-  fs.readFile(f, (err, d) => {
-    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' }); res.end(d);
+  const type = types[path.extname(f)] || 'application/octet-stream';
+  fs.stat(f, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
+    /* video and big files are sent in pieces when the player asks for a range (iPhones will not play a video without this) */
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (m && (m[1] || m[2])) {
+      let a = m[1] === '' ? Math.max(0, st.size - Number(m[2])) : Number(m[1]), b = m[1] === '' || m[2] === '' ? st.size - 1 : Math.min(Number(m[2]), st.size - 1);
+      if (a > b || a >= st.size) { res.writeHead(416, { 'Content-Range': 'bytes */' + st.size }); return res.end(); }
+      res.writeHead(206, { 'Content-Type': type, 'Content-Range': 'bytes ' + a + '-' + b + '/' + st.size, 'Content-Length': b - a + 1, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' });
+      return fs.createReadStream(f, { start: a, end: b }).pipe(res);
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' });
+    fs.createReadStream(f).pipe(res);
   });
 }
 

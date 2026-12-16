@@ -97,6 +97,14 @@ WhatsApp does not let other apps take its pictures, so the WhatsApp button opens
 
 The login page has a "Keep me logged in on this phone" tick (on by default). Ticked: the app opens straight in next time. Not ticked: a one-time login; after the app is closed the next fresh start asks for the mobile number and PIN again (the phone's records stay and unsent changes are sent first). Under My account, "Face / fingerprint lock" makes the app ask for the phone's Face ID or fingerprint (also after being away for a minute) instead of leaving it open; the PIN pad stays as the fallback. In the browser it uses WebAuthn (needs https); in the Android app it uses `@capgo/capacitor-native-biometric`, so run `npx cap sync android` after updating. `node test/keep.test.js` covers the rules.
 
+## Help library and update notices
+
+More → Help library lists short lessons (some with a video) and "What's new". `www/js/library.js` holds the lessons and the release notes; videos are in `www/videos/`. **To announce a new feature:** add a release at the top of `RELEASES` (and a lesson, and a video if it helps), add Urdu/Arabic rows in `tools/i18n-words-*.py`, bump the cache name in `www/sw.js`, and publish. After a person installs the update, a "New in LedgerFlow" notice opens once with a link to the lesson or video; new users are not shown history. `node test/library.test.js` checks that lessons are complete, videos exist and every sentence is translated.
+
+The videos are recorded from the real app by `tools/guides/record.js` (see the file header), so they can be re-made whenever the screens change. Their captions are English. The server sends videos in pieces (Range requests), which iPhones need; `node server/test/static.test.js` covers it.
+
+The update notice appears when the person opens the updated app; it is not a phone push notification (that would need a push service such as Firebase).
+
 ## Languages
 
 The app works in English, Urdu (اردو) and Arabic (العربية). The login page asks for the language first; it is remembered, and can be changed any time from the 🌐 button at the top or under Settings. Urdu and Arabic run right to left.
