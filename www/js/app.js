@@ -435,7 +435,7 @@
     const un = new Set(Library.unseen().map((r) => r.id));
     return '<div class="card"><h3>What\'s new</h3>' + Library.RELEASES.map((r) => '<div class="row tap" data-act="open-lesson" data-id="' + r.lesson + '"><div><b>' + esc(r.title) + '</b><small>' + esc(r.date) + ' · ' + esc(r.text) + '</small></div><span>' + (lessonHasVideo(r.lesson) ? '🎬' : '›') + '</span></div>').join('') + '</div>' +
       '<h4>Lessons</h4><p class="muted">Short steps, and a video for the main functions. Tap a lesson.</p><div class="menu">' +
-      Library.LESSONS.map((l) => '<button class="card tile" data-act="open-lesson" data-id="' + l.id + '"><span>' + l.icon + '</span>' + esc(l.title) + (l.video ? ' 🎬' : '') + '</button>').join('') + '</div>';
+      Library.LESSONS.map((l) => '<button class="card tile" data-act="open-lesson" data-id="' + l.id + '"><span>' + l.icon + '</span>' + esc(l.title) + (l.video ? ' 🎬' : '') + '</button>').join('') + '</div><p class="muted center notr">LedgerFlow · ' + esc(Library.RELEASES[0].date) + '</p>';
   };
   function lessonModal(id) {
     const l = Library.lesson(id); if (!l) return;
@@ -556,7 +556,7 @@
       <label>Receipt number</label><input value="${S.nextExpenseNo()}" readonly aria-label="Receipt number, filled in automatically">
       <label>Invoice or receipt</label>
       ${attachButtons('exp', 'invfile')}
-      <img id="exp-prev" class="slipimg" alt="" hidden>
+      <img id="exp-prev" class="slipimg" alt="" hidden><button type="button" class="btn ghost sm" id="exp-recrop" data-act="exp-recrop" hidden>✂️ Crop again</button>
       <p class="muted" id="exp-info">Photos and documents become a PDF. For a photo, the amount and date are read for you.</p>
       <label>Number printed on the receipt (optional)</label><input name="ref">
       ${S.can('approve_expenses') ? '' : '<p class="muted">Your expense will be sent to the admin for approval.</p>'}
@@ -755,8 +755,14 @@
       '<a class="btn ghost sm wa" href="whatsapp://" data-act="wa-open" data-p="' + p + '">' + WA_SVG + ' WhatsApp</a></div>';
   }
   /* Photos go through the crop editor first (finds the slip, straightens it, removes shadows); other files pass straight through */
+  const sizeText = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
   function cropThen(file, fn, input) {
-    (window.Crop ? Crop.open(file) : Promise.resolve(file)).then((f) => { if (f) fn(f); else if (input) input.value = ''; }).catch(() => fn(file));
+    (window.Crop ? Crop.open(file) : Promise.resolve(file)).then((f) => {
+      if (!f) { if (input) input.value = ''; return; }
+      if (window.Crop && Crop.lastError && f === file) toast('This photo could not be opened for cropping, so it is attached as it is.', true);
+      else if (f.cropInfo && f.cropInfo.to < f.cropInfo.from) toast('Cropped: ' + sizeText(f.cropInfo.from) + ' → ' + sizeText(f.cropInfo.to) + '. Space saved.');
+      fn(f);
+    }).catch(() => fn(file));
   }
   /* WhatsApp does not let other apps take its pictures. So: open the slip in WhatsApp, take a screenshot, come back, and the
      screenshot is one tap away (it is the newest picture in the library); it is then cropped and attached like any photo. */
@@ -859,7 +865,7 @@
     const set = (data, nm) => { nm = nm || file.name; invoice = { data, name: nm }; info.textContent = 'Attached: ' + nm + ' (' + Math.round(data.length / 1024) + ' KB). Pick another file to replace it.'; };
     if (/^image\//.test(file.type) && file.type !== 'image/heic' && file.type !== 'image/heif') return compressImage(file, (data) => {
       invoice = { data, name: file.name, photo: true };
-      const prev = $('#exp-prev'); if (prev) { prev.src = data; prev.hidden = false; }
+      const prev = $('#exp-prev'); if (prev) { prev.src = data; prev.hidden = false; } const rc = $('#exp-recrop'); if (rc) rc.hidden = false;
       if (info) info.textContent = 'Photo added. It will be saved as a PDF.';
       readReceipt(file);
     });
@@ -1083,6 +1089,7 @@
     'receipt-pdf': (el) => { const p = st().payments.find((x) => x.id === el.dataset.id); if (p) saveFile('receipt-' + p.no + '.pdf', receiptPdf(p)); },
     'use-ref': (el) => { const i = document.querySelector('[name="ref"]'); if (i) { i.value = el.dataset.val; $('#slip-info').textContent = 'Reference set to ' + el.dataset.val + '.'; } },
     'bio-unlock': () => bioUnlock(),
+    'exp-recrop': () => { const b = invoice && invoice.data && dataUrlBlob(invoice.data); if (b) cropThen(new File([b], invoice.name || 'photo.jpg', { type: b.type }), onInvoice); },
     'open-lesson': (el) => lessonModal(el.dataset.id),
     'go-help': () => { closeModal(); location.hash = '#help'; },
     'lesson-go': (el) => { closeModal(); location.hash = '#' + el.dataset.to; },

@@ -159,9 +159,10 @@
 
   function open(file) {
     return new Promise(async (done) => {
-      const isImg = /^image\//.test(file.type || '') || (!file.type && /\.(jpe?g|png|webp|bmp|gif)$/i.test(file.name || '')); /* some phones give a camera photo no type */
-      if (!root.document || !isImg || /hei[cf]$/i.test(file.type || '') || /\.hei[cf]$/i.test(file.name || '')) return done(file);
-      let src; try { src = await loadSource(file, 2000); } catch (e) { return done(file); }
+      C.lastError = '';
+      const isImg = /^image\//.test(file.type || '') || (!file.type && /\.(jpe?g|png|webp|bmp|gif|hei[cf])$/i.test(file.name || '')); /* some phones give a camera photo no type */
+      if (!root.document || !isImg) return done(file);
+      let src; try { src = await loadSource(file, 2000); } catch (e) { C.lastError = 'decode'; return done(file); } /* e.g. a HEIC photo on a browser that cannot open it */
       if (!document.getElementById('crop-style')) { const s = el('style', { id: 'crop-style' }, STYLE); document.head.appendChild(s); }
       const ov = el('div', { id: 'crop', role: 'dialog', 'aria-label': 'Crop the photo' });
       ov.innerHTML = '<div class="ch"><span id="crop-title">Crop the photo</span><button data-c="cancel" type="button">Cancel</button></div><div class="cs"></div><div class="cb"></div>';
@@ -237,7 +238,7 @@
         if (c === 'crop') { step = 2; return preview(); }
         if (c === 'mode') { mode = b.dataset.m; return preview(); }
         if (c === 'back') { step = 1; return bar1(); }
-        if (c === 'use') return (async () => { busy('Saving…'); await pause(); render(1800).toBlob((blob) => finish(blob ? new File([blob], (file.name || 'photo').replace(/\.[^.]+$/, '') + '-scan.jpg', { type: 'image/jpeg' }) : file), 'image/jpeg', 0.9); })();
+        if (c === 'use') return (async () => { busy('Saving…'); await pause(); render(1600).toBlob((blob) => { const f = blob ? new File([blob], (file.name || 'photo').replace(/\.[^.]+$/, '') + '-scan.jpg', { type: 'image/jpeg' }) : file; if (blob) f.cropInfo = { from: file.size, to: blob.size }; finish(f); }, 'image/jpeg', 0.85); })();
       });
       window.addEventListener('resize', layout);
       auto(); bar1(); requestAnimationFrame(layout);
