@@ -110,3 +110,8 @@ The update notice appears when the person opens the updated app; it is not a pho
 The app works in English, Urdu (اردو) and Arabic (العربية). The login page asks for the language first; it is remembered, and can be changed any time from the 🌐 button at the top or under Settings. Urdu and Arabic run right to left.
 
 All text is translated from `www/js/i18n-data.js`, which is generated from the word lists in `tools/i18n-words-*.py` (run `python3 tools/build-i18n.py` after editing them). Text that is not in the lists simply stays in English, so new screens never break; add their sentences to a word list to translate them. `{0}` in a sentence stands for a name or a number.
+
+## Voice search and "Remind all on WhatsApp"
+
+- A 🎤 button sits next to the search box on Receivable, Payable and Contacts. Say a name: the list shows matches (case, accents and Arabic/Urdu letter variants are ignored). It listens in the app language (English, Urdu, Arabic). Browsers with speech recognition (Chrome, iOS Safari) work as is; the Android app uses `@capacitor-community/speech-recognition`, so run `npm install && npx cap sync android` before building a new APK. The button is hidden where speech recognition does not exist.
+- On Receivable, **Remind all on WhatsApp** groups pending invoices per client (everyone, or overdue only). WhatsApp cannot be driven automatically: each client opens in WhatsApp with the message ready, you press send, return to the app and tap the next one. Clients without a valid number are listed with an "Add number" button. Progress is remembered for the day.

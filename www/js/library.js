@@ -46,6 +46,11 @@
       'On the login page keep the tick "Keep me logged in on this phone" to open straight in next time. Untick it for a one-time login.',
       'Under My account turn on "Face / fingerprint lock" to open the app with your face or fingerprint.',
       'If the face check does not work, the PIN pad is always there.'] },
+    { id: 'voice', icon: '🎤', title: 'Find people by voice, and remind everyone', go: 'receivables', steps: [
+      'On Receivable, Payable or Contacts tap the microphone next to the search box and say a name. The list shows the matches.',
+      'The microphone listens in the language you chose for the app. Allow the microphone the first time you are asked.',
+      'On Receivable tap "Remind all on WhatsApp". Choose everyone who owes, or only overdue clients.',
+      'WhatsApp opens for one client at a time with the message ready. Press send in WhatsApp, come back, and tap Send for the next client.'] },
     { id: 'team', icon: '🛡️', title: 'Team and access (admin)', go: 'team', steps: [
       'Open More → Team & access and add a person with a mobile number and a PIN.',
       'Choose what each person can open under Access.',
@@ -61,6 +66,7 @@
 
   /* newest first. id must be unique; the notice is shown once per person for each new id. */
   const RELEASES = [
+    { id: 'r2026-12-16b', date: '2026-12-16', title: 'Voice search and Remind all', text: 'Say a name to find a client, and send WhatsApp reminders to every client who owes, one tap each.', lesson: 'voice' },
     { id: 'r2026-12-16', date: '2026-12-16', title: 'Help library and video guides', text: 'Short lessons and videos inside the app. Open More → Help library any time.', lesson: 'start' },
     { id: 'r2026-12-15b', date: '2026-12-15', title: 'Add a missing mobile number later', text: 'Forgot the number when you made a client? Add it from the receivable or payable.', lesson: 'contact' },
     { id: 'r2026-12-15a', date: '2026-12-15', title: 'Stay logged in, and open with your face', text: 'Keep me logged in on the login page, and a face or fingerprint lock under My account.', lesson: 'login' },

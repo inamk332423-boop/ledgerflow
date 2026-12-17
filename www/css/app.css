@@ -163,3 +163,6 @@ body.rtl .pad,body.rtl .dots{direction:ltr}
 
 /* saved / waiting status under the title */
 .syncs{font-weight:600}.syncs.saved{color:#bbf7d0}.syncs.waiting,.syncs.syncing{color:#fde68a}.syncs.unsaved,.syncs.error{color:#fecaca}
+
+.toolbar .mic{padding:8px 12px;flex:0 0 auto}.mic.on{background:#e11d48;color:#fff;animation:micpulse 1s infinite}@keyframes micpulse{50%{opacity:.55}}
+.remindbar{margin:0 0 10px}

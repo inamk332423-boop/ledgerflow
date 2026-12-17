@@ -66,14 +66,55 @@
       ${!st().contacts.length ? '<div class="card tip"><b>Start here:</b> add a contact, then create a receivable or payable. Tap <b>More → Sync Center</b> to import from Excel/CSV.</div>' : ''}`;
   };
 
+  /* ---------- voice search and "Remind all" ---------- */
+  function micBtn() { return Voice.supported() ? '<button class="btn ghost mic" type="button" data-act="voice" aria-label="Search by voice" title="Search by voice"><span>🎤</span></button>' : ''; }
+  const RQ = 'lf_remind_q';
+  function remindState() { let r; try { r = JSON.parse(localStorage.getItem(RQ) || 'null'); } catch (e) { r = null; } if (!r || r.day !== S.today()) r = { day: S.today(), done: [], open: false, mode: 'all' }; return r; }
+  function remindSave(r) { try { localStorage.setItem(RQ, JSON.stringify(r)); } catch (e) { /* storage full or blocked */ } }
+  /* pending receivables grouped by client; mode 'overdue' keeps only late ones */
+  function remindGroups(mode) {
+    const by = new Map();
+    S.visible('receivables').forEach((r) => {
+      const pend = S.pendingOf('receivables', r); if (!(pend > 0)) return;
+      if (mode === 'overdue' && S.statusOf('receivables', r) !== 'overdue') return;
+      const g = by.get(r.contactId) || { id: r.contactId, total: 0, docs: [] }; g.total = S.round2(g.total + pend); g.docs.push(r.doc); by.set(r.contactId, g);
+    });
+    return [...by.values()].map((g) => { const c = S.contact(g.id) || {}; return Object.assign(g, { name: c.name || '?', phone: c.phone || '', num: c.phone ? Scan.waNumber(c.phone, st().settings.countryCode) : '' }); }).sort((a, b) => b.total - a.total);
+  }
+  function remindAllBar() {
+    const n = remindGroups('all').length; if (!n) return '';
+    return '<div class="remindbar"><button class="btn wide" data-act="remind-all"><span>📣</span> Remind all on WhatsApp (' + n + ')</button></div>';
+  }
+  function remindAllModal() {
+    const r = remindState(), g = remindGroups(r.mode), ok = g.filter((x) => x.num), bad = g.filter((x) => !x.num), left = ok.filter((x) => !r.done.includes(x.id));
+    const sum = S.round2(ok.reduce((a, x) => a + x.total, 0));
+    modal(`<h3>Remind all on WhatsApp</h3>
+      <div class="btnrow"><button class="btn ${r.mode === 'all' ? '' : 'ghost'} sm" data-act="remind-mode" data-m="all">Everyone who owes</button><button class="btn ${r.mode === 'overdue' ? '' : 'ghost'} sm" data-act="remind-mode" data-m="overdue">Overdue only</button></div>
+      <p class="muted">WhatsApp does not allow an app to send many messages by itself. Tap <b>Send</b> for each client: WhatsApp opens with the message ready, press its send button, then come back here for the next one.</p>
+      ${ok.length ? '<p><b>' + ok.length + '</b> clients · <b>' + money(sum) + '</b> · ' + (left.length ? '<b>' + left.length + '</b> left' : 'all done ✅') + '</p>' : '<p class="muted">Nobody to remind.</p>'}
+      ${left.length ? '<button class="btn wide" data-act="remind-next">Start: ' + esc(left[0].name) + ' →</button>' : ''}
+      ${ok.map((x) => '<div class="row"><div><b>' + esc(x.name) + '</b><small>' + esc(x.docs.slice(0, 3).join(', ')) + (x.docs.length > 3 ? ' …' : '') + '</small></div><div class="right"><b>' + money(x.total) + '</b>' + (r.done.includes(x.id) ? '<small>✅ opened</small>' : '<button class="btn sm" data-act="remind-one" data-id="' + x.id + '">Send</button>') + '</div></div>').join('')}
+      ${bad.length ? '<h4>No valid WhatsApp number (' + bad.length + ')</h4>' + bad.map((x) => '<div class="row"><div><b>' + esc(x.name) + '</b><small>' + (x.phone ? esc(x.phone) : 'no number') + '</small></div><div class="right"><b>' + money(x.total) + '</b>' + (S.can('add_contacts') ? '<button class="btn ghost sm" data-act="edit-contact" data-id="' + x.id + '">Add number</button>' : '') + '</div></div>').join('') : ''}
+      <div class="btnrow"><button class="btn ghost" data-act="close">Close</button></div>`);
+  }
+  function remindOne(id) {
+    const g = remindGroups(remindState().mode).find((x) => x.id === id); if (!g || !g.num) return;
+    const docs = g.docs.slice(0, 5).join(', ') + (g.docs.length > 5 ? ' …' : '');
+    const msg = I18n.t(`Hello ${g.name}, this is a friendly reminder from ${st().settings.company}: ${S.moneyText(g.total)} is pending on ${docs}. Thank you.`);
+    const r = remindState(); if (!r.done.includes(id)) r.done.push(id); r.open = true; remindSave(r);
+    openWhatsApp(g.num, msg);
+  }
+  function remindBack() { const r = remindState(); if (!r.open) return; r.open = false; remindSave(r); if (S.signedIn() && !lockOpen()) remindAllModal(); }
+
   function recordList(kind) {
-    const K = KINDS[kind]; const q = (views._q || '').toLowerCase();
-    const all = S.visible(kind).filter((r) => !q || (r.doc + ' ' + S.contactName(r.contactId)).toLowerCase().includes(q));
+    const K = KINDS[kind]; const q = views._q || '';
+    const all = S.visible(kind).filter((r) => !q || Voice.matches(r.doc + ' ' + S.contactName(r.contactId) + ' ' + ((S.contact(r.contactId) || {}).phone || ''), q));
     const hide = kind === 'receivables' && !views._paid;
     const paidN = kind === 'receivables' ? all.filter((r) => S.pendingOf(kind, r) <= 0).length : 0;
     const list = (hide ? all.filter((r) => S.pendingOf(kind, r) > 0) : all).slice().reverse();
     return `
-      <div class="toolbar"><input id="search" placeholder="Search ${K.title.toLowerCase()}…" value="${esc(views._q || '')}">${S.can('create_records') ? '<button class="btn" data-act="new-record" data-kind="' + kind + '">+ New</button>' : ''}</div>
+      <div class="toolbar"><input id="search" placeholder="Search ${K.title.toLowerCase()}…" value="${esc(views._q || '')}">${micBtn()}${S.can('create_records') ? '<button class="btn" data-act="new-record" data-kind="' + kind + '">+ New</button>' : ''}</div>
+      ${kind === 'receivables' ? remindAllBar() : ''}
       ${paidN ? '<div class="paidtoggle"><button class="linkbtn" data-act="toggle-paid">' + (views._paid ? 'Hide paid' : 'Show paid (' + paidN + ')') + '</button></div>' : ''}
       ${list.length ? list.map((r) => { const s = S.statusOf(kind, r); return `
         <div class="card row tap rowline" data-act="open-record" data-kind="${kind}" data-id="${r.id}">
@@ -101,10 +142,10 @@
   };
 
   views.contacts = () => {
-    const q = (views._q || '').toLowerCase();
-    const list = st().contacts.filter((c) => !q || c.name.toLowerCase().includes(q));
+    const q = views._q || '';
+    const list = st().contacts.filter((c) => !q || Voice.matches(c.name + ' ' + (c.phone || ''), q));
     return `
-      <div class="toolbar"><input id="search" placeholder="Search contacts…" value="${esc(views._q || '')}">${S.can('add_contacts') ? '<button class="btn" data-act="new-contact">+ New</button>' : ''}</div>
+      <div class="toolbar"><input id="search" placeholder="Search contacts…" value="${esc(views._q || '')}">${micBtn()}${S.can('add_contacts') ? '<button class="btn" data-act="new-contact">+ New</button>' : ''}</div>
       ${list.length ? list.map((c) => { const bal = contactBalance(c.id); return `
         <div class="card row tap" data-act="open-contact" data-id="${c.id}">
           <div><b>${esc(c.name)}</b><small>${esc(c.type)}${c.phone ? ' · ' + esc(c.phone) : ''}</small></div>
@@ -797,8 +838,8 @@
       } catch (e) { toast('Could not capture the screen.', true); }
     });
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') waReturn(); });
-  window.addEventListener('pageshow', () => setTimeout(waReturn, 300));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { waReturn(); remindBack(); } });
+  window.addEventListener('pageshow', () => setTimeout(() => { waReturn(); remindBack(); }, 300));
 
   /* ---------- follow-up jobs: the admin asks a team member to chase a client for payment ---------- */
   const WA_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></svg>';
@@ -1061,6 +1102,17 @@
 
   const actions = {
     close: closeModal,
+    voice: async (el) => {
+      if (Voice.busy) { Voice.stop(); return; }
+      el.classList.add('on'); toast('Listening… say a name');
+      try { const t = await Voice.listen(I18n.lang); if (!t) toast('I did not hear anything. Try again.', true); else { views._q = t; render(true); toast('Searching: ' + t); } }
+      catch (e) { toast(e.message || 'Voice search did not work.', true); }
+      finally { el.classList.remove('on'); }
+    },
+    'remind-all': () => { const r = remindState(); r.open = false; remindSave(r); remindAllModal(); },
+    'remind-mode': (el) => { const r = remindState(); r.mode = el.dataset.m; r.done = []; remindSave(r); remindAllModal(); },
+    'remind-one': (el) => remindOne(el.dataset.id),
+    'remind-next': () => { const r = remindState(), n = remindGroups(r.mode).find((x) => x.num && !r.done.includes(x.id)); if (n) remindOne(n.id); },
     'free-pin': (el) => { const f = el.closest('form'), i = f && f.querySelector('[name="pin"]'); if (!i) return; const p = S.freePin(Math.max(4, i.value.length || 4)); i.type = 'text'; i.value = p; toast('Free PIN: ' + p + '. Tell the person, then tap Save.'); },
     'fu-seen': () => { S.markFollowSeen(); render(true); },
     'fu-open-new': () => { S.markFollowSeen(); if (location.hash === '#followups') render(true); else location.hash = '#followups'; },
