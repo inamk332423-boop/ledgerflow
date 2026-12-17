@@ -89,6 +89,7 @@
     function planCard() {
       const pl = Live.plan();
       if (!pl) { Live.loadPlan().then((x) => { if (x && h.render && location.hash.replace('#', '') === 'team') h.render(true); }); return ''; }
+      if (!pl.plan.enabled) return ''; /* plans are not switched on: nothing to show */
       const p = pl.plan, prem = p.tier === 'premium';
       const feat = '<p class="muted">' + (prem ? 'Premium includes unlimited employees, import from Excel in the Sync Center and connecting the office computer.' : 'Premium adds unlimited employees, import from Excel in the Sync Center and connecting the office computer.') + '</p>';
       return '<div class="card"><div class="cardhead"><h3>Your plan</h3><span class="chip ' + (prem ? 'approved' : 'pending') + '">' + (prem ? 'Premium' : 'Free') + '</span></div>' +

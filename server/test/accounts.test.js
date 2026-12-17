@@ -16,7 +16,7 @@ const call = async (method, url, token, body) => {
 };
 let srv;
 const startServer = async () => { /* restarting clears the per-address limit; the per-mobile limit is kept in the database */
-  srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: Object.assign({}, process.env, { PORT, DATA_DIR: dir, SETUP_CODE: 'TEST-CODE', PLANS: 'off', SERVE_APP: '0', LF_ENV_FILE: 'none', ACCOUNT_IP_LIMIT: '500' }) });
+  srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: Object.assign({}, process.env, { PORT, DATA_DIR: dir, SETUP_CODE: 'TEST-CODE', SERVE_APP: '0', LF_ENV_FILE: 'none', ACCOUNT_IP_LIMIT: '500' }) });
   srv.stderr.on('data', (d) => process.stderr.write(d));
   for (let i = 0; i < 100; i++) { try { await fetch(base + '/api/health'); return; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } }
 };
