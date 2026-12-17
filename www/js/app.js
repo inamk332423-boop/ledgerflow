@@ -236,7 +236,7 @@
         <div class="trend">${x.months.map((m) => '<div class="col"><div class="stack"><i class="y" style="height:' + Math.round((m.billed / max) * 100) + '%" title="' + L.billed + '"></i><i class="g" style="height:' + Math.round((m.settled / max) * 100) + '%" title="' + L.settled + '"></i></div><small>' + m.key.slice(5) + '</small></div>').join('')}</div>
         <p class="legend"><span class="dot y"></span>${L.billed} <span class="dot g"></span>${L.settled}</p></div>
       <div class="card"><h3>${L.pays}</h3>${x.pays.length ? x.pays.slice().sort((p, q) => q.date.localeCompare(p.date)).slice(0, 10).map((p) => '<div class="row tap" data-act="open-contact" data-id="' + p.contactId + '"><div><b>' + esc(S.contactName(p.contactId)) + '</b><small>' + esc(p.no) + ' · ' + esc(p.date) + ' · ' + esc(p.method) + '</small></div><b class="' + posCls + '">' + money(p.amount) + '</b></div>').join('') : '<p class="muted">No payments yet.</p>'}</div>
-      ${S.can('export') ? `<div class="btnrow"><button class="btn ghost" data-act="rep-csv" data-kind="${kind}">Download ${isR ? 'receivables' : 'payables'} report (CSV)</button><button class="btn ghost" data-act="rep-xlsx" data-kind="${kind}">Excel (.xlsx)</button></div>` : ''}`;
+      ${S.can('export') ? `<div class="btnrow"><button class="btn ghost" data-act="rep-csv" data-kind="${kind}">Download ${isR ? 'receivables' : 'payables'} report (CSV)</button><button class="btn ghost" data-act="rep-pdf" data-kind="${kind}">PDF</button><button class="btn ghost" data-act="rep-xlsx" data-kind="${kind}">Excel (.xlsx)</button></div>` : ''}`;
   }
 
   function expenseReport() {
@@ -292,6 +292,13 @@
   function expenseButtons() {
     if (!S.can('export')) return '';
     return '<div class="btnrow"><button class="btn ghost" data-act="exp-xlsx">Excel (.xlsx)</button><button class="btn ghost" data-act="exp-pdf">PDF</button><button class="btn ghost" data-act="att-zip">All invoices (ZIP)</button></div>';
+  }
+  /* receivables / payables report as a PDF: every record with paid and pending, and a total row */
+  async function recordPdf(kind) {
+    const rows = sheetOf(kind).map((r, i) => (i === 0 ? r.map((c) => I18n.t(c)) : r.map((c, j) => (typeof c === 'number' ? S.moneyText(c).replace(/^\S+\s/, '') : (j === 7 ? I18n.t(String(c)) : String(c))))));
+    const head = rows.shift(), list = S.visible(kind), sum = (f) => S.moneyText(S.round2(list.reduce((a, r) => a + f(r), 0))).replace(/^\S+\s/, '');
+    rows.push([I18n.t('Total'), '', '', '', sum((r) => r.total), sum((r) => S.paidOf(kind, r.id)), sum((r) => S.pendingOf(kind, r)), '']);
+    return Attach.tablePdf(head, rows, { title: I18n.t(kind === 'receivables' ? 'Receivables' : 'Payables') + ' · ' + st().settings.company, sub: S.today() + ' · ' + st().settings.currency, rtl: I18n.dir === 'rtl', num: [4, 5, 6], totalRow: true, footer: 'LedgerFlow' });
   }
   async function expensePdf() {
     const rows = expenseRows(true).map((r, i) => (i === 0 ? r.map((c) => I18n.t(c)) : r.map((c, j) => (typeof c === 'number' ? S.moneyText(c).replace(/^\S+\s/, '') : I18n.t(String(c))))));
@@ -1196,6 +1203,7 @@
     'att-zip': () => guard(async () => { toast('Preparing the ZIP…'); const z = await attachmentsZip(); await saveFile('ledgerflow-invoices-' + S.today() + '.zip', z.blob); toast(z.count + ' files in the ZIP.'); }),
     'open-file': (el) => { const src = el.dataset.k === 'invoice' ? (st().expenses.find((x) => x.id === el.dataset.id) || {}).invoice : el.dataset.k === 'att' ? (st()[el.dataset.kind].find((x) => x.id === el.dataset.id) || {}).attachment : (st().payments.find((x) => x.id === el.dataset.id) || {}).slip; const b = src && dataUrlBlob(src); if (!b) return; const u = URL.createObjectURL(b); const w = window.open(u, '_blank'); if (!w) location.href = u; setTimeout(() => URL.revokeObjectURL(u), 60000); },
     'excel-all': () => guard(() => download('ledgerflow-all-data-' + S.today() + '.xlsx', excelAll())),
+    'rep-pdf': (el) => guard(async () => download('ledgerflow-' + el.dataset.kind + '-report-' + S.today() + '.pdf', await recordPdf(el.dataset.kind))),
     'rep-xlsx': (el) => guard(() => download('ledgerflow-' + el.dataset.kind + '-report-' + S.today() + '.xlsx', xlsxIn([{ name: el.dataset.kind === 'receivables' ? 'Receivables' : 'Payables', rows: sheetOf(el.dataset.kind) }]))),
     backup: () => download('ledgerflow-backup-' + S.today() + '.json', S.exportAll(), 'application/json'),
     sample: () => { if (confirm('Replace ALL data on this device with sample data?')) { S.loadSample(); location.hash = '#home'; showLock(); toast('Sample data loaded. Sign in as Admin with PIN 1234.'); } },

@@ -1,5 +1,5 @@
 /* LedgerFlow service worker: the app opens instantly and works with no internet. */
-const CACHE = 'ledgerflow-v19';          /* app files: replaced on every release */
+const CACHE = 'ledgerflow-v20';          /* app files: replaced on every release */
 const SHARE = 'ledgerflow-share';       /* files sent to the app from WhatsApp or another app, waiting to be attached */
 const VENDOR = 'ledgerflow-vendor-v1';  /* the receipt-reading engine: big, never changes, kept between releases */
 const SHELL = ['./', 'index.html', 'offline.html', 'css/app.css', 'js/i18n.js', 'js/i18n-data.js', 'js/store.js', 'js/live.js', 'js/sync.js', 'js/attach.js', 'js/xlsx.js', 'js/crop.js', 'js/importer.js', 'js/scan.js', 'js/pwa.js', 'js/voice.js', 'js/keep.js', 'js/library.js', 'js/account.js', 'js/app.js', 'manifest.webmanifest', 'img/sar.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
