@@ -353,12 +353,16 @@
   const IMP_LABEL = { receivables: 'Receivables', payables: 'Payables', payments: 'Payments', expenses: 'Expenses', contacts: 'Contacts' };
   views.sync = () => {
     const b = st().batches;
+    const pl = S.isAccount() ? Live.plan() : null;
+    if (S.isAccount() && !pl) Live.loadPlan().then((x) => { if (x && location.hash === '#sync') render(true); });
+    const free = !!(pl && pl.plan.tier === 'free'); /* only the import is held back: exporting your own data is always free */
     return `
+      ${free ? '<div class="card"><div class="cardhead"><h3>Import is a Premium feature</h3><span class="chip pending">Premium</span></div><p class="muted">Bringing in Excel, CSV and ZIP files automatically is part of Premium, together with unlimited employees and the office computer connection. Your own data can always be exported below.</p><p><b>' + (pl.plan.contact ? esc(I18n.t('To upgrade, contact: {0}').replace('{0}', pl.plan.contact)) : 'To upgrade, contact the LedgerFlow owner.') + '</b></p></div>' : `
       <div class="card"><h3>Bring in your Excel files</h3>
         <p class="muted">Choose your files exactly as they are: Excel, CSV, or a ZIP with sheets and scanned invoices together. LedgerFlow works out the columns by itself, whatever the program they came from. Nothing is changed until you press Import.</p>
         <input type="file" id="imp-file" multiple accept=".xlsx,.xlsm,.csv,.tsv,.txt,.zip,.pdf,image/*">
         <div id="imp-area"></div>
-      </div>
+      </div>`}
       <div class="card"><h3>Export in your own format</h3>
         <p class="muted">The columns come out in the same order and with the same names as in the files you imported. Scanned invoices and slips are listed in an "Attachment file" column.</p>
         <div class="btnrow">${Importer.ENTITIES.map((k) => `<button class="btn ghost" data-act="export" data-e="${k}">${IMP_LABEL[k]}</button>`).join('')}</div>

@@ -85,8 +85,20 @@
     }
     const suggest = '<button type="button" class="linkbtn" data-act="free-pin">Make a PIN for me</button>';
 
+    /* what the company's plan includes, and how to upgrade */
+    function planCard() {
+      const pl = Live.plan();
+      if (!pl) { Live.loadPlan().then((x) => { if (x && h.render && location.hash.replace('#', '') === 'team') h.render(true); }); return ''; }
+      const p = pl.plan, prem = p.tier === 'premium';
+      const feat = '<p class="muted">' + (prem ? 'Premium includes unlimited employees, import from Excel in the Sync Center and connecting the office computer.' : 'Premium adds unlimited employees, import from Excel in the Sync Center and connecting the office computer.') + '</p>';
+      return '<div class="card"><div class="cardhead"><h3>Your plan</h3><span class="chip ' + (prem ? 'approved' : 'pending') + '">' + (prem ? 'Premium' : 'Free') + '</span></div>' +
+        (prem ? (p.until ? '<p><b>' + esc(I18n.t('Premium until {0}').replace('{0}', p.until)) + '</b></p>' : '') + feat
+          : '<p><b>' + esc(I18n.t('Employees: {0} of {1}').replace('{0}', pl.employees || 0).replace('{1}', p.employees)) + '</b></p>' + feat +
+            (p.expired ? '<p class="muted">' + esc(I18n.t('Your Premium ended on {0}. Nothing was deleted: everyone can still log in and export.').replace('{0}', p.until)) + '</p>' : '') +
+            (p.contact ? '<p><b>' + esc(I18n.t('To upgrade, contact: {0}').replace('{0}', p.contact)) + '</b></p>' : '<p><b>To upgrade, contact the LedgerFlow owner.</b></p>')) + '</div>';
+    }
     function teamView() {
-      return '<div class="card"><h3>People</h3><p class="muted">Admins can open every screen. Staff get only what you switch on under Access. A blocked person is logged out and cannot log in.</p>' +
+      return planCard() + '<div class="card"><h3>People</h3><p class="muted">Admins can open every screen. Staff get only what you switch on under Access. A blocked person is logged out and cannot log in.</p>' +
         st().team.map((m) => {
           const self = m.id === st().me;
           return '<div class="row"><div><b>' + esc(m.name) + (self ? ' (you)' : '') + '</b><small>' + (m.mobile ? '+' + esc(m.mobile) + ' · ' : '') + (m.role === 'admin' ? 'Admin' : 'Staff · ' + Object.keys(m.perm || {}).length + ' permissions') + '</small>' +
@@ -210,6 +222,6 @@
       }));
     }
 
-    return { screen, install, teamView, accountCard, expired: () => { mode = 'login'; h.showLock('Please log in again.'); }, reset: () => { mode = ''; } };
+    return { screen, install, teamView, planCard, accountCard, expired: () => { mode = 'login'; h.showLock('Please log in again.'); }, reset: () => { mode = ''; } };
   };
 })();

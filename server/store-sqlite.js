@@ -28,6 +28,7 @@ module.exports = function sqliteStore({ dataDir }) {
   const hasColumn = (t, c) => db.prepare('PRAGMA table_info(' + t + ')').all().some((r) => r.name === c);
   if (!hasColumn('docs', 'org')) db.exec('BEGIN; ALTER TABLE docs RENAME TO docs_old; DROP INDEX IF EXISTS docs_seq; ' + DOCS + "; INSERT INTO docs (org,coll,id,rev,seq,deleted,data,by_device,upd) SELECT '',coll,id,rev,seq,deleted,data,by_device,upd FROM docs_old; DROP TABLE docs_old; COMMIT;");
   ['devices', 'codes', 'conflicts', 'events'].forEach((t) => { if (!hasColumn(t, 'org')) db.exec('ALTER TABLE ' + t + " ADD COLUMN org TEXT NOT NULL DEFAULT ''"); });
+  if (!hasColumn('orgs', 'plan')) db.exec("ALTER TABLE orgs ADD COLUMN plan TEXT NOT NULL DEFAULT ''");
   if (!hasColumn('devices', 'user_id')) db.exec('ALTER TABLE devices ADD COLUMN user_id TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS docs_seq ON docs (org, seq)');
   const q = (sql) => db.prepare(sql);
@@ -90,7 +91,9 @@ module.exports = function sqliteStore({ dataDir }) {
 
     /* ---- company accounts ---- */
     async insertOrg(o) { q('INSERT INTO orgs(id,name,pin_salt,created) VALUES(?,?,?,?)').run(o.id, o.name, o.pinSalt, now()); },
-    async getOrg(id) { const o = q('SELECT * FROM orgs WHERE id=?').get(id); return o ? { id: o.id, name: o.name, pinSalt: o.pin_salt } : null; },
+    async getOrg(id) { const o = q('SELECT * FROM orgs WHERE id=?').get(id); return o ? { id: o.id, name: o.name, pinSalt: o.pin_salt, plan: JSON.parse(o.plan || '{}') } : null; },
+    async setPlan(id, plan) { q('UPDATE orgs SET plan=? WHERE id=?').run(JSON.stringify(plan || {}), id); },
+    async listOrgs() { return q('SELECT * FROM orgs ORDER BY created').all().map((o) => ({ id: o.id, name: o.name, created: o.created, plan: JSON.parse(o.plan || '{}'), people: q('SELECT COUNT(*) AS n FROM users WHERE org=?').get(o.id).n, admin: (q("SELECT name,mobile FROM users WHERE org=? AND role='admin' ORDER BY created LIMIT 1").get(o.id) || {}) })); },
     async insertUser(u) { q('INSERT INTO users(id,org,name,mobile,email,role,perm,blocked,pin_key,created) VALUES(?,?,?,?,?,?,?,?,?,?)').run(u.id, u.org, u.name, u.mobile, u.email, u.role, JSON.stringify(u.perm || {}), u.blocked ? 1 : 0, u.pinKey, now()); },
     async getUser(id) { return user(q('SELECT * FROM users WHERE id=?').get(id)); },
     async usersByMobile(mobile) { return q('SELECT * FROM users WHERE mobile=? ORDER BY created').all(mobile).map(user); },

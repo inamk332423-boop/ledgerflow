@@ -115,3 +115,11 @@ All text is translated from `www/js/i18n-data.js`, which is generated from the w
 
 - A 🎤 button sits next to the search box on Receivable, Payable and Contacts. Say a name: the list shows matches (case, accents and Arabic/Urdu letter variants are ignored). It listens in the app language (English, Urdu, Arabic). Browsers with speech recognition (Chrome, iOS Safari) work as is; the Android app uses `@capacitor-community/speech-recognition`, so run `npm install && npx cap sync android` before building a new APK. The button is hidden where speech recognition does not exist.
 - On Receivable, **Remind all on WhatsApp** groups pending invoices per client (everyone, or overdue only). WhatsApp cannot be driven automatically: each client opens in WhatsApp with the message ready, you press send, return to the app and tap the next one. Clients without a valid number are listed with an "Add number" button. Progress is remembered for the day.
+
+## Free and Premium plans
+
+- **Free:** the admin plus 1 employee (set `FREE_EMPLOYEES` to change), live sync for those people, exports, all reports.
+- **Premium:** unlimited employees and admins, importing Excel/CSV/ZIP in the Sync Center, and the office-computer connection. The employee limit and the office-computer connection are enforced on the server; the import screen is hidden in the app.
+- The plan is kept per company on the server. When Premium ends nothing is deleted or locked: everybody can still log in, see and export everything; only adding more people is blocked.
+- **Switching a company to Premium:** open `https://YOUR-SERVER/owner.html`, enter the owner key (`OWNER_KEY` environment variable, or the one printed at server start as `OWNER KEY`), then press +30 days / +1 year next to the company. Set `UPGRADE_CONTACT` (for example your WhatsApp number) so customers know whom to ask.
+- Running your own server for one business and want no limits? Set `PLANS=off`.
