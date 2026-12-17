@@ -82,7 +82,9 @@ module.exports = function mongoStore({ driver, uri, dbName }) {
 
       /* ---- company accounts ---- */
       async insertOrg(o) { await col('orgs').insertOne({ _id: o.id, name: o.name, pinSalt: o.pinSalt, created: now() }, opt()); },
-      async getOrg(id) { const o = await col('orgs').findOne({ _id: id }, opt()); return o ? { id: o._id, name: o.name, pinSalt: o.pinSalt } : null; },
+      async getOrg(id) { const o = await col('orgs').findOne({ _id: id }, opt()); return o ? { id: o._id, name: o.name, pinSalt: o.pinSalt, plan: o.plan || {} } : null; },
+      async setPlan(id, plan) { await col('orgs').updateOne({ _id: id }, { $set: { plan: plan || {} } }, opt()); },
+      async listOrgs() { const out = []; for (const o of await col('orgs').find({}, opt()).toArray()) { const us = await col('users').find({ org: o._id }, opt()).toArray(), a = us.find((u) => u.role === 'admin') || {}; out.push({ id: o._id, name: o.name, created: o.created, plan: o.plan || {}, people: us.length, admin: { name: a.name, mobile: a.mobile } }); } return out; },
       async insertUser(u) { await col('users').insertOne({ _id: u.id, org: u.org, name: u.name, mobile: u.mobile, email: u.email, role: u.role, perm: u.perm || {}, blocked: !!u.blocked, pinKey: u.pinKey, created: now() }, opt()); },
       async getUser(id) { return user(await col('users').findOne({ _id: id }, opt())); },
       async usersByMobile(mobile) { return (await col('users').find({ mobile }, opt()).sort({ created: 1 }).toArray()).map(user); },

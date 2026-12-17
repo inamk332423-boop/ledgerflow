@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>LedgerFlow owner</title>
+<style>body{font:16px system-ui,sans-serif;margin:0;background:#f3f5f4;color:#14231c}main{max-width:720px;margin:0 auto;padding:16px}h1{font-size:22px}
+.card{background:#fff;border-radius:12px;padding:12px 14px;margin:10px 0;box-shadow:0 1px 3px #0002}input,select,button{font:inherit;padding:9px 10px;border-radius:8px;border:1px solid #9aa;margin:3px 0}
+button{background:#0b7a4f;color:#fff;border:0;cursor:pointer}small{color:#566}.tag{padding:2px 8px;border-radius:10px;font-size:13px;background:#e3e8e5}.tag.p{background:#0b7a4f;color:#fff}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>div{flex:1;min-width:160px}</style></head>
+<body><main><h1>LedgerFlow owner page</h1>
+<div class="card"><p>Enter the owner key from the server (it is printed when the server starts, or it is the OWNER_KEY you set). It is never saved.</p>
+<div class="row"><input id="key" type="password" placeholder="Owner key" autocomplete="off" style="flex:1"><button id="go">Show companies</button></div><p id="msg"></p></div>
+<div id="list"></div>
+<script>
+var $=function(s){return document.querySelector(s)},esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+function call(m,u,b){return fetch(u,{method:m,headers:{'Content-Type':'application/json','X-Owner-Key':$('#key').value},body:b?JSON.stringify(b):undefined}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Error');return j})})}
+function inDays(n){var d=new Date();d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)}
+function load(){$('#msg').textContent='';call('GET','/api/owner/companies').then(function(r){
+  $('#list').innerHTML=r.companies.length?r.companies.map(function(c){var p=c.plan;return '<div class="card" data-id="'+esc(c.id)+'"><div class="row"><div><b>'+esc(c.name)+'</b><br><small>'+esc(c.admin.name||'')+' · '+esc(c.admin.mobile||'')+' · '+c.people+' people</small></div>'+
+  '<span class="tag '+(p.tier==='premium'?'p':'')+'">'+(p.tier==='premium'?'Premium until '+esc(p.until):(p.expired?'Free (Premium ended '+esc(p.until)+')':'Free'))+'</span></div>'+
+  '<div class="row"><input type="date" class="until" value="'+(p.until&&p.tier==='premium'?esc(p.until):inDays(365))+'"><button class="b30">+30 days</button><button class="b365">+1 year</button><button class="set">Set Premium to the date</button><button class="free" style="background:#777">Make Free</button></div></div>'}).join(''):'<p>No companies yet.</p>'}).catch(function(e){$('#msg').textContent=e.message})}
+function set(id,tier,until){call('POST','/api/owner/plan',{company:id,tier:tier,until:until}).then(load).catch(function(e){$('#msg').textContent=e.message})}
+$('#go').onclick=load;
+$('#list').onclick=function(e){var c=e.target.closest('.card');if(!c||e.target.tagName!=='BUTTON')return;var id=c.dataset.id,u=c.querySelector('.until');
+  var base=function(n){var cur=u.value&&u.value>new Date().toISOString().slice(0,10)?new Date(u.value):new Date();cur.setDate(cur.getDate()+n);return cur.toISOString().slice(0,10)};
+  if(e.target.classList.contains('b30'))set(id,'premium',base(30));else if(e.target.classList.contains('b365'))set(id,'premium',base(365));else if(e.target.classList.contains('set'))set(id,'premium',u.value);else if(e.target.classList.contains('free'))set(id,'free','')}
+</script></main></body></html>

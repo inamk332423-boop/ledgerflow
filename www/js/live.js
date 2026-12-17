@@ -294,7 +294,17 @@
     return adminCache;
   }
 
+  /* the company's plan (free or premium), asked from the server; null until it has been loaded */
+  let planInfo = null, planAt = 0;
+  async function loadPlan(force) {
+    if (!L().token || !L().account) { planInfo = null; return null; }
+    if (!force && planInfo && Date.now() - planAt < 30000) return planInfo;
+    try { planInfo = await api('GET', '/api/plan'); planAt = Date.now(); } catch (e) { /* keep what we knew: a failed check never locks anything */ }
+    return planInfo;
+  }
+
   window.Live = {
+    loadPlan, plan: () => planInfo,
     forgetSession,
     signup, login, logout, changePin, addUser, updateUser, removeUser, otpSend,
     status, serverCopy, unsent: () => collect().length, safety: (why) => safetyCopy(why), onSafety: (f) => { safetyHook = f; },

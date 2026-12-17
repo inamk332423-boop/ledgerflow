@@ -43,13 +43,24 @@ const permOf = (p) => { const o = {}; PERMS.forEach((k) => { if (p && p[k]) o[k]
 const publicUser = (u) => ({ id: u.id, name: u.name, mobile: u.mobile, email: u.email, role: u.role, perm: u.perm, blocked: u.blocked });
 const teamDoc = (u) => Object.assign(publicUser(u), { account: true });
 
+/* ---------- plans: free (one admin + a limited number of employees) or premium until a date ---------- */
+const FREE_EMPLOYEES = () => Math.max(0, Number(process.env.FREE_EMPLOYEES == null || process.env.FREE_EMPLOYEES === '' ? 1 : process.env.FREE_EMPLOYEES));
+const today = () => new Date().toISOString().slice(0, 10);
+function planOf(org) {
+  const p = (org && org.plan) || {};
+  const premium = process.env.PLANS === 'off' || p.tier === 'premium' && (!p.until || String(p.until) >= today());
+  return { tier: premium ? 'premium' : 'free', until: p.until || '', expired: p.tier === 'premium' && !premium, employees: premium ? null : FREE_EMPLOYEES(), contact: process.env.UPGRADE_CONTACT || '' };
+}
+const upgrade = (what) => bad(what + ' This is a Premium feature. Ask ' + (process.env.UPGRADE_CONTACT || 'the LedgerFlow owner') + ' to upgrade your company.', 402);
+
 module.exports = function accounts({ store, send, readBody, limited, sha, rid, sms }) {
   sms = sms || { enabled: false };
   async function startDevice(tx, u, company, name) {
     const token = rid(24), id = rid(8), role = u.role === 'admin' ? 'admin' : 'device';
     await tx.insertDevice({ org: u.org, userId: u.id, id, name: String(name || u.name).slice(0, 60), kind: 'app', role, tokenHash: sha(token) });
     await tx.org(u.org).logEvent(id, u.name + ' logged in');
-    return { token, deviceId: id, role, kind: 'app', user: publicUser(u), company: { id: u.org, name: company } };
+    const o = await tx.getOrg(u.org);
+    return { token, deviceId: id, role, kind: 'app', user: publicUser(u), company: { id: u.org, name: company }, plan: planOf(o) };
   }
 
   /* slow down PIN guessing: counted per mobile number, in the database, so restarting the server does not reset it */
@@ -168,6 +179,12 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid, s
       const co = tx.org(dev.org), same = (await co.listUsers()).find((x) => x.mobile === mobile);
       if (same) throw bad('That mobile number is already in your team (' + same.name + ').', 409);
       await checkPinFree(tx, dev.org, key, null, true);
+      const plan = planOf(await tx.getOrg(dev.org));
+      if (plan.tier === 'free') {
+        const all = await co.listUsers();
+        if (role === 'admin' && all.some((x) => x.role === 'admin')) throw upgrade('The free plan has one admin.');
+        if (role === 'member' && all.filter((x) => x.role !== 'admin').length >= plan.employees) throw upgrade('The free plan includes ' + plan.employees + ' employee' + (plan.employees === 1 ? '' : 's') + '.');
+      }
       await tx.insertUser(u);
       await co.putDoc('team', u.id, teamDoc(u), dev.id, false);
       await co.logEvent(dev.id, 'Added ' + name);
@@ -188,6 +205,7 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid, s
       if (b.email !== undefined) next.email = emailOf(b.email);
       if (b.role !== undefined) next.role = b.role === 'admin' ? 'admin' : 'member';
       if (b.perm !== undefined) next.perm = permOf(b.perm);
+      if (next.role === 'admin' && u.role !== 'admin' && planOf(await tx.getOrg(dev.org)).tier === 'free') throw upgrade('The free plan has one admin.');
       if (next.role === 'admin') next.perm = {};
       if (b.blocked !== undefined) next.blocked = !!b.blocked;
       if (next.blocked && id === dev.userId) throw bad('You cannot block yourself.');
@@ -249,9 +267,29 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid, s
     return send(res, 200, { ok: true });
   }
 
+  /* the owner of the service (not a customer) sets who is Premium. The key comes from OWNER_KEY, or is made once and printed when the server starts. */
+  async function ownerKey() { let k = process.env.OWNER_KEY || await store.metaGet('owner_key'); if (!k) { k = rid(12); await store.metaSet('owner_key', k); } return String(k); }
+  async function ownerCall(route, req, res, ip) {
+    if (limited('owner:' + ip, 20)) return send(res, 429, { error: 'Too many tries. Wait a minute.' });
+    const b = route === 'POST /api/owner/plan' ? await readBody(req) : {};
+    const given = Buffer.from(String(req.headers['x-owner-key'] || b.key || '')), want = Buffer.from(await ownerKey());
+    if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return send(res, 401, { error: 'Wrong owner key.' });
+    if (route === 'GET /api/owner/companies') return send(res, 200, { companies: (await store.listOrgs()).map((o) => ({ id: o.id, name: o.name, created: o.created, people: o.people, admin: o.admin, plan: planOf(o) })) });
+    const o = await store.getOrg(String(b.company || ''));
+    if (!o) return send(res, 404, { error: 'Company not found.' });
+    const tier = b.tier === 'premium' ? 'premium' : 'free', until = String(b.until || '');
+    if (tier === 'premium' && !/^\d{4}-\d{2}-\d{2}$/.test(until)) return send(res, 400, { error: 'Give the last day of Premium as YYYY-MM-DD.' });
+    await store.setPlan(o.id, tier === 'premium' ? { tier, until } : {});
+    await store.org(o.id).logEvent('', 'Plan set to ' + tier + (tier === 'premium' ? ' until ' + until : ''));
+    return send(res, 200, { ok: true, plan: planOf({ plan: tier === 'premium' ? { tier, until } : {} }) });
+  }
+
   return {
+    ownerKey,
+    isPremium: async (orgId) => planOf(await store.getOrg(orgId)).tier === 'premium',
     /* routes that need no sign-in */
     async open(route, req, res, ip) {
+      if (route === 'GET /api/owner/companies' || route === 'POST /api/owner/plan') { await ownerCall(route, req, res, ip); return true; }
       if (route !== 'POST /api/signup' && route !== 'POST /api/login' && route !== 'POST /api/otp/send') return false;
       if (limited('account:' + ip, Number(process.env.ACCOUNT_IP_LIMIT) || 30)) { /* a whole office may share one address; guessing is stopped per mobile number below */ send(res, 429, { error: 'Too many tries. Wait a minute.' }); return true; }
       await (route === 'POST /api/signup' ? signup(req, res) : route === 'POST /api/otp/send' ? otpSend(req, res, ip) : login(req, res));
@@ -260,6 +298,7 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid, s
     /* routes for a signed-in device */
     async signedIn(route, req, res, url, dev) {
       const m = url.pathname.match(/^\/api\/users\/([\w-]+)$/);
+      if (route === 'GET /api/plan') { if (!dev.org) send(res, 200, { plan: { tier: 'premium', until: '', employees: null, contact: '' }, people: 0 }); else { const co = store.org(dev.org), all = await co.listUsers(); send(res, 200, { plan: planOf(await store.getOrg(dev.org)), admins: all.filter((x) => x.role === 'admin').length, employees: all.filter((x) => x.role !== 'admin').length }); } return true; }
       if (route === 'POST /api/logout') { await store.org(dev.org).revokeDevice(dev.id); send(res, 200, { ok: true }); return true; }
       if (url.pathname !== '/api/users' && url.pathname !== '/api/export' && !m && route !== 'POST /api/me/pin') return false;
       if (!dev.org) { send(res, 403, { error: 'Log in with a company account to do that.' }); return true; }

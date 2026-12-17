@@ -197,6 +197,7 @@ async function api(req, res, url) {
 
   if (route === 'POST /api/codes') {
     const b = await readBody(req);
+    if (dev.org && b.kind === 'connector' && !(await account.isPremium(dev.org))) return send(res, 402, { error: 'Connecting the office computer is a Premium feature. Ask ' + (process.env.UPGRADE_CONTACT || 'the LedgerFlow owner') + ' to upgrade your company.' });
     const kinds = { phone: ['app', 'device'], 'admin-phone': ['app', 'admin'], connector: ['connector', 'connector'] };
     const k = kinds[b.kind]; if (!k) return send(res, 400, { error: 'Choose phone, admin-phone or connector.' });
     if (dev.org && b.kind !== 'connector') return send(res, 400, { error: 'Add people in Team & access. They log in with their mobile number and PIN.' });
@@ -289,6 +290,7 @@ const server = http.createServer(async (req, res) => {
   server.listen(PORT, async () => {
     console.log('LedgerFlow sync server listening on port ' + PORT + (SERVE_APP ? ' (web app served too)' : ''));
     console.log('Data: ' + store.where);
+    console.log('OWNER KEY (for the Premium page, /owner.html): ' + (await account.ownerKey()));
     if (!(await store.adminExists())) console.log('FIRST-TIME SETUP CODE: ' + (await store.metaGet('setup_code')) + '   (enter it in the app: More > Live Sync)');
   });
 })().catch((e) => {
