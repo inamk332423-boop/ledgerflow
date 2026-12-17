@@ -122,4 +122,4 @@ All text is translated from `www/js/i18n-data.js`, which is generated from the w
 - **Premium:** unlimited employees and admins, importing Excel/CSV/ZIP in the Sync Center, and the office-computer connection. The employee limit and the office-computer connection are enforced on the server; the import screen is hidden in the app.
 - The plan is kept per company on the server. When Premium ends nothing is deleted or locked: everybody can still log in, see and export everything; only adding more people is blocked.
 - **Switching a company to Premium:** open `https://YOUR-SERVER/owner.html`, enter the owner key (`OWNER_KEY` environment variable, or the one printed at server start as `OWNER KEY`), then press +30 days / +1 year next to the company. Set `UPGRADE_CONTACT` (for example your WhatsApp number) so customers know whom to ask.
-- Running your own server for one business and want no limits? Set `PLANS=off`.
+- **Plans are OFF for now**: everyone gets everything free (no plan card, no limits, no Premium messages). To start charging after the app-store launch, set `PLANS=on` on the server and restart. Nothing else needs changing.

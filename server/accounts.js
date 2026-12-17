@@ -48,8 +48,9 @@ const FREE_EMPLOYEES = () => Math.max(0, Number(process.env.FREE_EMPLOYEES == nu
 const today = () => new Date().toISOString().slice(0, 10);
 function planOf(org) {
   const p = (org && org.plan) || {};
-  const premium = process.env.PLANS === 'off' || p.tier === 'premium' && (!p.until || String(p.until) >= today());
-  return { tier: premium ? 'premium' : 'free', until: p.until || '', expired: p.tier === 'premium' && !premium, employees: premium ? null : FREE_EMPLOYEES(), contact: process.env.UPGRADE_CONTACT || '' };
+  const enabled = process.env.PLANS === 'on'; /* plans are switched off until the app is in the app stores: everyone gets everything */
+  const premium = !enabled || p.tier === 'premium' && (!p.until || String(p.until) >= today());
+  return { enabled, tier: premium ? 'premium' : 'free', until: p.until || '', expired: p.tier === 'premium' && !premium, employees: premium ? null : FREE_EMPLOYEES(), contact: process.env.UPGRADE_CONTACT || '' };
 }
 const upgrade = (what) => bad(what + ' This is a Premium feature. Ask ' + (process.env.UPGRADE_CONTACT || 'the LedgerFlow owner') + ' to upgrade your company.', 402);
 
@@ -298,7 +299,7 @@ module.exports = function accounts({ store, send, readBody, limited, sha, rid, s
     /* routes for a signed-in device */
     async signedIn(route, req, res, url, dev) {
       const m = url.pathname.match(/^\/api\/users\/([\w-]+)$/);
-      if (route === 'GET /api/plan') { if (!dev.org) send(res, 200, { plan: { tier: 'premium', until: '', employees: null, contact: '' }, people: 0 }); else { const co = store.org(dev.org), all = await co.listUsers(); send(res, 200, { plan: planOf(await store.getOrg(dev.org)), admins: all.filter((x) => x.role === 'admin').length, employees: all.filter((x) => x.role !== 'admin').length }); } return true; }
+      if (route === 'GET /api/plan') { if (!dev.org) send(res, 200, { plan: { enabled: false, tier: 'premium', until: '', employees: null, contact: '' }, people: 0 }); else { const co = store.org(dev.org), all = await co.listUsers(); send(res, 200, { plan: planOf(await store.getOrg(dev.org)), admins: all.filter((x) => x.role === 'admin').length, employees: all.filter((x) => x.role !== 'admin').length }); } return true; }
       if (route === 'POST /api/logout') { await store.org(dev.org).revokeDevice(dev.id); send(res, 200, { ok: true }); return true; }
       if (url.pathname !== '/api/users' && url.pathname !== '/api/export' && !m && route !== 'POST /api/me/pin') return false;
       if (!dev.org) { send(res, 403, { error: 'Log in with a company account to do that.' }); return true; }

@@ -8,7 +8,7 @@ const ok = (c, n, x) => { if (c) { pass++; console.log('  ok   ' + n); } else { 
 const call = async (method, url, token, body, hdr) => { const r = await fetch(base + url, { method, headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}, hdr || {}), body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
 let srv;
 (async () => {
-  srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: Object.assign({}, process.env, { PORT, DATA_DIR: dir, SETUP_CODE: 'TEST-CODE', SERVE_APP: '0', LF_ENV_FILE: 'none', OWNER_KEY: 'owner-secret-1', UPGRADE_CONTACT: '+966500000000 (WhatsApp)', ACCOUNT_IP_LIMIT: '1000', FREE_EMPLOYEES: '' }), stdio: ['ignore', 'ignore', 'inherit'] });
+  srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: Object.assign({}, process.env, { PORT, DATA_DIR: dir, SETUP_CODE: 'TEST-CODE', SERVE_APP: '0', LF_ENV_FILE: 'none', PLANS: 'on', OWNER_KEY: 'owner-secret-1', UPGRADE_CONTACT: '+966500000000 (WhatsApp)', ACCOUNT_IP_LIMIT: '1000', FREE_EMPLOYEES: '' }), stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 100; i++) { try { await fetch(base + '/api/health'); break; } catch (e) { await new Promise((r) => setTimeout(r, 100)); } }
   try {
     let r = await call('POST', '/api/signup', null, { company: 'Free Co', name: 'Fay', mobile: '0501111111', email: 'f@f.test', pin: '482913' });

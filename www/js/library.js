@@ -66,7 +66,6 @@
 
   /* newest first. id must be unique; the notice is shown once per person for each new id. */
   const RELEASES = [
-    { id: 'r2026-12-17', date: '2026-12-17', title: 'Free and Premium plans', text: 'Free: you plus one employee. Premium: unlimited employees, Excel import and the office computer connection. See More → Team & access.', lesson: 'team' },
     { id: 'r2026-12-16b', date: '2026-12-16', title: 'Voice search and Remind all', text: 'Say a name to find a client, and send WhatsApp reminders to every client who owes, one tap each.', lesson: 'voice' },
     { id: 'r2026-12-16', date: '2026-12-16', title: 'Help library and video guides', text: 'Short lessons and videos inside the app. Open More → Help library any time.', lesson: 'start' },
     { id: 'r2026-12-15b', date: '2026-12-15', title: 'Add a missing mobile number later', text: 'Forgot the number when you made a client? Add it from the receivable or payable.', lesson: 'contact' },
